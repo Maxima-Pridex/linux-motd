@@ -1,0 +1,31 @@
+# Live acceptance checklist (not yet executed)
+
+Use a disposable Ubuntu 22.04+ VM and CentOS Stream 9 VM. Keep an existing SSH
+session open throughout login tests.
+
+1. Install from a temporary source tree. Press Enter for the default path on one
+   VM, use a custom root-owned path on the other. Check the saved install path,
+   timer enablement, and manual summary. Verify installed units using
+   `systemd-analyze verify /etc/systemd/system/system-info.{service,timer}`.
+2. Reinstall from a separate extracted archive. Verify no prompt, no duplicate
+   profile hook, same path, unchanged custom config and permissions.
+3. SSH as root, a sudo/wheel user, and an ordinary user. Verify exactly one
+   summary for each admin, none for ordinary users. Verify `ssh host true`,
+   `ssh -t host true`, SCP, SFTP and Ansible command output remain unchanged.
+   Check other Ubuntu MOTD messages remain and stock sysinfo does not duplicate.
+4. Compare local disk values with `df -B1`, RAM with `free -b`, and IPs with
+   `ip -o addr`. Verify color thresholds, ASCII/UTF-8 and narrow terminal.
+5. Mount WebDAV, CIFS and NFS test shares. Verify cache appears, disappears from
+   display on unmount, and is recreated after remount. Test paths with spaces.
+6. In a disposable environment, interrupt one remote filesystem while leaving
+   others healthy. Verify SSH summary stays responsive; failed data becomes
+   stale/unavailable, healthy mount cache updates, and there is no growing set
+   of blocked workers for the same target. Reconnect and verify recovery.
+7. Reboot. Verify no cached pre-reboot values, timer enabled, first automatic
+   collection, and subsequent updates. Verify no network requirement for boot.
+8. Uninstall. Verify timer/profile removed, Ubuntu stock hook restored, config
+   retained, normal SSH and file transfers work. Reinstall if needed.
+
+Measure login summary runtime with `time /usr/scripts/system-info/system-info.sh`
+on both VMs, with healthy and unavailable network mounts. Target <1 second on
+healthy servers. Record observed timings and any deviations.

@@ -1,0 +1,108 @@
+#!/usr/bin/env bash
+# Shared helpers. Source only from a trusted installation directory.
+CACHE_ROOT=/run/system-info
+NETWORK_INTERVAL=300
+WARN_PERCENT=80
+CRIT_PERCENT=90
+BAR_WIDTH=20
+SHOW_BARS=1
+SHOW_COLORS=1
+SHOW_NETWORK_FS=1
+SHOW_IP=1
+SHOW_CPU_MODEL=1
+ADMIN_GROUPS='sudo wheel'
+
+load_config() {
+    local file=$1 key val
+    [[ -r $file ]] || return 0
+    while IFS='=' read -r key val; do
+        case $key in
+            NETWORK_INTERVAL) [[ $val =~ ^[0-9]{1,5}$ ]] && (( 10#$val >= 30 && 10#$val <= 86400 )) && NETWORK_INTERVAL=$((10#$val));;
+            WARN_PERCENT|CRIT_PERCENT) [[ $val =~ ^[0-9]{1,3}$ ]] && (( 10#$val <= 100 )) && printf -v "$key" '%d' "$((10#$val))";;
+            BAR_WIDTH) [[ $val =~ ^[0-9]{1,2}$ ]] && (( 10#$val >= 5 && 10#$val <= 40 )) && BAR_WIDTH=$((10#$val));;
+            SHOW_BARS|SHOW_COLORS|SHOW_NETWORK_FS|SHOW_IP|SHOW_CPU_MODEL) [[ $val == 0 || $val == 1 ]] && printf -v "$key" '%s' "$val";;
+            ADMIN_GROUPS) [[ $val =~ ^[a-zA-Z0-9_.\ -]+$ ]] && ADMIN_GROUPS=$val;;
+        esac
+    done < "$file"
+    if (( WARN_PERCENT >= CRIT_PERCENT )); then WARN_PERCENT=80; CRIT_PERCENT=90; fi
+    return 0
+}
+
+# /proc mountinfo is kernel data: reading it never stats mounted filesystems.
+# Parse before any stat; even local mounts below a remote/autofs mount are deferred.
+read_mounts() {
+    local file=${1:-/proc/self/mountinfo} line i j n target source type mode ancestor
+    local -a f=() all_target=() all_source=() all_type=() all_id=() all_mode=()
+    M_TARGET=(); M_SOURCE=(); M_TYPE=(); M_ID=(); M_MODE=()
+    while IFS= read -r line; do
+        IFS=' ' read -r -a f <<< "$line"
+        n=${#f[@]}; (( n >= 10 )) || continue
+        for ((i=6;i<n;i++)); do [[ ${f[i]} == - ]] && break; done
+        (( i+3 < n )) || continue
+        printf -v target '%b' "${f[4]}"
+        printf -v source '%b' "${f[i+2]}"
+        type=${f[i+1]}
+        case $type in
+            autofs) mode=block;;
+            nfs|nfs4|cifs|smb3|smbfs|davfs|davfs2|fuse.davfs*|fuse.sshfs|sshfs|9p|ceph|glusterfs|fuse.glusterfs|lustre|afs|fuse.rclone|fuse.s3fs|fuse.gcsfuse|virtiofs) mode=remote;;
+            ext2|ext3|ext4|xfs|btrfs|zfs|f2fs|jfs|reiserfs|vfat|msdos|exfat|ntfs|ntfs3|udf|iso9660|fuseblk|bcachefs) mode=local;;
+            fuse|fuse.*) mode=remote;;
+            *) mode=skip;;
+        esac
+        # All entries stay available for ancestor checks, even hidden entries.
+        all_target+=("$target"); all_source+=("$source"); all_type+=("$type")
+        all_id+=("${f[0]}:${f[2]}:${f[3]}"); all_mode+=("$mode")
+    done < "$file"
+    for i in "${!all_target[@]}"; do
+        target=${all_target[i]}; source=${all_source[i]}; type=${all_type[i]}; mode=${all_mode[i]}
+        [[ $mode == local || $mode == remote ]] || continue
+        case $target in /snap|/snap/*|/var/lib/snapd/snap/*|/var/lib/docker/*|/var/lib/containers/storage/*|/run/docker/*|/run/containerd/*|/var/lib/kubelet/pods/*) continue;; esac
+        case $source in /dev/loop*|/dev/ram*) continue;; esac
+        # Do not dereference a covered mountpoint or trigger an automount.
+        for j in "${!all_target[@]}"; do
+            (( i == j )) && continue
+            ancestor=${all_target[j]}
+            if [[ $target == "$ancestor" ]]; then
+                # The last mountinfo entry for a stacked target wins.
+                if (( j > i )); then mode=skip; break; fi
+                [[ ${all_mode[j]} == remote || ${all_mode[j]} == block ]] && mode=remote
+            elif [[ $ancestor == / || $target == "$ancestor/"* ]]; then
+                if [[ ${all_mode[j]} == block ]]; then mode=skip; break; fi
+                if [[ ${all_mode[j]} == remote ]]; then mode=remote; fi
+            fi
+        done
+        [[ $mode == skip ]] && continue
+        # Control characters in mount names are escaped at display time.
+        M_TARGET+=("$target"); M_SOURCE+=("$source"); M_TYPE+=("$type"); M_ID+=("${all_id[i]}"); M_MODE+=("$mode")
+    done
+}
+
+mount_key() { local hash; hash=$(printf '%s' "$1" | sha256sum); printf '%s' "${hash%% *}"; }
+mount_sig() { local hash; hash=$(printf '%s\0' "$1" "$2" "$3" "$4" | sha256sum); printf '%s' "${hash%% *}"; }
+
+# stat -f touches only the explicit path. Percent matches df's available-block basis.
+fs_stats() {
+    local raw bs blocks free avail inodes ifree total used available pct ipct denom
+    raw=$(LC_ALL=C stat -f -c '%S %b %f %a %c %d' -- "$1" 2>/dev/null) || return 1
+    read -r bs blocks free avail inodes ifree <<< "$raw"
+    local v; for v in "$bs" "$blocks" "$free" "$avail"; do [[ $v =~ ^[0-9]+$ ]] || return 1; done
+    (( bs > 0 && blocks >= free && free >= avail )) || return 1
+    total=$((bs*blocks)); used=$((bs*(blocks-free))); available=$((bs*avail))
+    (( total >= 0 && used >= 0 && available >= 0 )) || return 1
+    denom=$((used+available)); pct=0; ipct=-1
+    if (( denom > 0 )); then pct=$(( (used*100 + denom-1)/denom )); fi
+    if [[ $inodes =~ ^[0-9]{1,18}$ && $ifree =~ ^[0-9]{1,18}$ ]] && (( inodes > 0 && inodes >= ifree )); then ipct=$(( ((inodes-ifree)*100+inodes-1)/inodes )); fi
+    printf '%s %s %s %s %s\n' "$total" "$used" "$available" "$pct" "$ipct"
+}
+
+# Cache is data, never sourced. A cache entry is scoped to a mount identity.
+read_cache() {
+    local file=$1 expected=$2 extra
+    C_SIG= C_OK=0 C_ATTEMPT=0 C_STATUS= C_TOTAL=0 C_USED=0 C_AVAIL=0 C_PCT=0 C_INODE=-1
+    [[ -r $file ]] || return 1
+    read -r C_SIG C_OK C_ATTEMPT C_STATUS C_TOTAL C_USED C_AVAIL C_PCT C_INODE extra < "$file" || return 1
+    [[ $C_SIG == "$expected" && -z $extra && $C_STATUS =~ ^(ok|error|collecting)$ ]] || return 1
+    local v; for v in "$C_OK" "$C_ATTEMPT" "$C_TOTAL" "$C_USED" "$C_AVAIL" "$C_PCT"; do [[ $v =~ ^(0|[1-9][0-9]{0,18})$ ]] || return 1; done
+    [[ $C_INODE =~ ^(-1|0|[1-9][0-9]{0,2})$ ]] || return 1
+    (( C_PCT <= 100 && C_INODE <= 100 )) || return 1
+}
