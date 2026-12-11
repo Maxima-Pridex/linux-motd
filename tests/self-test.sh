@@ -2,6 +2,7 @@
 set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 for f in common.sh linux-motd.sh collect-network-fs.sh install.sh; do bash -n "$f"; done
+grep -Fxq 'DEFAULT=/opt/linux-motd' install.sh
 source ./common.sh
 load_config ./config.conf
 [[ $NETWORK_INTERVAL == 300 && $ADMIN_GROUPS == 'sudo wheel' ]]

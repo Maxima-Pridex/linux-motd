@@ -8,7 +8,7 @@ SERVICE=/etc/systemd/system/linux-motd.service
 TIMER=/etc/systemd/system/linux-motd.timer
 LANDSCAPE=/etc/update-motd.d/50-landscape-sysinfo
 LANDSCAPE_LINK_BACKUP=$LANDSCAPE.linux-motd-disabled
-DEFAULT=/usr/scripts/linux-motd
+DEFAULT=/opt/linux-motd
 MARKER='# Managed by linux-motd'
 FILES=(common.sh linux-motd.sh collect-network-fs.sh install.sh README.md README.ru.md LICENSE VERSION)
 [[ $EUID == 0 ]] || { echo 'Run this installer as root (sudo).'; exit 1; }

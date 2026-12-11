@@ -5,7 +5,7 @@
 Lightweight Linux resource summary for interactive SSH administrator logins.
 No external APIs at login, extra packages, or permanently running collector process.
 
-**Version 0.1.2 — preview with GitHub installer updates and the new project name.** Targets Ubuntu 22.04+, CentOS Stream 9,
+**Version 0.1.3 — preview with `/opt/linux-motd` as the default installation directory.** Targets Ubuntu 22.04+, CentOS Stream 9,
 Debian 12+, Rocky Linux 9 and AlmaLinux 9 with Bash and systemd. Tested in a
 Debian container and with simulated mounts/installer; live SSH/systemd and
 network filesystem failure tests on target servers are still required.
@@ -53,9 +53,9 @@ sudo bash install.sh
 ```
 
 Only the first installation asks for a dedicated absolute path (default:
-`/usr/scripts/linux-motd`). The path is persisted in
+`/opt/linux-motd`). The path is persisted in
 `/etc/linux-motd/install-path`. Existing installation settings are retained on
-update. The installer requires a running systemd and standard GNU utilities
+update; changing the default does not relocate an existing installation. The installer requires a running systemd and standard GNU utilities
 (Bash, coreutils, util-linux, awk); `ip` is optional for IP output. It does not
 install packages. The destination and its ancestors must be root-owned and not
 writable by group/others. Paths may contain ASCII letters, numbers, spaces,
@@ -65,13 +65,13 @@ administrator accounts (e.g. not under `/root` for non-root administrators).
 Manual run, using the default location:
 
 ```sh
-/usr/scripts/linux-motd/linux-motd.sh
+/opt/linux-motd/linux-motd.sh
 ```
 
 To update, run the installed copy:
 
 ```sh
-sudo bash /usr/scripts/linux-motd/install.sh
+sudo bash /opt/linux-motd/install.sh
 ```
 
 It downloads the current `main` archive into a private temporary directory,
@@ -89,7 +89,7 @@ For offline installation or to reapply local settings, run `install.sh --local`
 from a complete source tree or the installed directory. To uninstall:
 
 ```sh
-sudo bash /usr/scripts/linux-motd/install.sh --uninstall
+sudo bash /opt/linux-motd/install.sh --uninstall
 ```
 
 Uninstall disables the timer, removes the managed units and profile hook,

@@ -3,7 +3,7 @@
 [English documentation](README.md)
 
 Компактная системная сводка для интерактивных SSH-подключений администраторов.
-Версия 0.1.2 — предварительная, с обновлением через GitHub и новым названием проекта. Целевые ОС: Ubuntu 22.04+, CentOS Stream 9,
+Версия 0.1.3 — предварительная, каталог установки по умолчанию — `/opt/linux-motd`. Целевые ОС: Ubuntu 22.04+, CentOS Stream 9,
 Debian 12+, Rocky Linux 9 и AlmaLinux 9 с systemd. Проверки в реальных SSH-сессиях
 и с сетевыми дисками на целевых ОС ещё необходимы.
 
@@ -24,14 +24,14 @@ sudo bash install.sh
 ```
 
 При первой установке будет только один запрос — каталог установки.
-Enter выбирает `/usr/scripts/linux-motd`. Каталог должен быть отдельным,
+Enter выбирает `/opt/linux-motd`. Каталог должен быть отдельным,
 с безопасными правами и принадлежать root. Для вывода у sudo/wheel каталог
 и его родители должны быть доступны этим пользователям (не внутри `/root`). Путь сохраняется в
-`/etc/linux-motd/install-path`. Для обновления достаточно запустить
+`/etc/linux-motd/install-path`. Изменение пути по умолчанию не переносит ранее установленную копию. Для обновления достаточно запустить
 установленную копию:
 
 ```bash
-sudo bash /usr/scripts/linux-motd/install.sh
+sudo bash /opt/linux-motd/install.sh
 ```
 
 Установщик скачает архив ветки `main` во временный защищённый каталог,
@@ -49,8 +49,8 @@ sudo bash /usr/scripts/linux-motd/install.sh
 Ручной запуск и удаление (для стандартного пути):
 
 ```bash
-/usr/scripts/linux-motd/linux-motd.sh
-sudo bash /usr/scripts/linux-motd/install.sh --uninstall
+/opt/linux-motd/linux-motd.sh
+sudo bash /opt/linux-motd/install.sh --uninstall
 ```
 
 При удалении убираются созданные установщиком файлы и таймер, восстанавливается
