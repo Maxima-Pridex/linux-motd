@@ -12,8 +12,8 @@ DEFAULT=/usr/scripts/system-info
 MARKER='# Managed by linux-system-info'
 FILES=(common.sh system-info.sh collect-network-fs.sh install.sh README.md README.ru.md LICENSE VERSION)
 [[ $EUID == 0 ]] || { echo 'Run this installer as root (sudo).'; exit 1; }
-[[ $# -le 1 ]] || { echo 'Usage: install.sh [--uninstall]'; exit 2; }
-case ${1:-} in ''|--uninstall) ;; *) echo 'Usage: install.sh [--uninstall]'; exit 2;; esac
+[[ $# -le 1 ]] || { echo 'Usage: install.sh [--local|--uninstall]'; exit 2; }
+case ${1:-} in ''|--local|--uninstall) ;; *) echo 'Usage: install.sh [--local|--uninstall]'; exit 2;; esac
 for cmd in systemctl systemd-run flock sha256sum stat realpath install awk timeout; do command -v "$cmd" >/dev/null || { echo "Missing required command: $cmd" >&2; exit 1; }; done
 [[ -d /run/systemd/system ]] || { echo 'A running systemd system is required.' >&2; exit 1; }
 
@@ -41,6 +41,15 @@ else
     [[ ! -e $STATE/install-path && ! -L $STATE/install-path ]] || { echo "Unsafe installer state file." >&2; exit 1; }
     DEST=
 fi
+# The repository is saved separately from runtime settings. An explicit override
+# supports renamed repositories and private mirrors with a public GitHub URL.
+REPOSITORY=${SYSTEM_INFO_REPOSITORY:-}
+if [[ -z $REPOSITORY && -e $STATE/repository ]]; then
+    [[ -f $STATE/repository && ! -L $STATE/repository && $(stat -c %u -- "$STATE/repository") == 0 ]] || { echo 'Unsafe repository state.' >&2; exit 1; }
+    IFS= read -r REPOSITORY < "$STATE/repository"
+fi
+REPOSITORY=${REPOSITORY:-Maxima-Pridex/linux-system-info}
+[[ $REPOSITORY =~ ^[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*$ && ${REPOSITORY##*/} != *.git ]] || { echo 'Invalid GitHub repository (expected owner/name).' >&2; exit 1; }
 for f in "$PROFILE" "$SERVICE" "$TIMER"; do managed_or_absent "$f" || { echo "Refusing to overwrite an unmanaged file: $f" >&2; exit 1; }; done
 if [[ ${1:-} == --uninstall ]]; then
     [[ -n $DEST ]] || { echo 'Not installed.'; exit 0; }
@@ -61,10 +70,71 @@ if [[ ${1:-} == --uninstall ]]; then
     # Do not unlink locks: a D-state worker may still hold one. They vanish on reboot.
     rm -rf -- /run/system-info/cache
     for f in "${FILES[@]}"; do rm -f -- "$DEST/$f"; done
-    rm -f -- "$STATE/install-path" "$STATE/landscape-mode" "$STATE/landscape-link"
+    rm -f -- "$STATE/install-path" "$STATE/landscape-mode" "$STATE/landscape-link" "$STATE/repository"
     rmdir "$STATE" 2>/dev/null || true
     echo "Uninstalled. Configuration retained at $DEST/config.conf."
     exit 0
+fi
+# A standalone installer or the installed copy fetches the latest main archive.
+# An extracted source tree is installed locally, including offline upgrades.
+# The downloaded installer runs in --local mode, so it can migrate its own files
+# without recursively downloading itself. The parent owns temporary cleanup.
+if [[ ${1:-} != --local ]]; then
+    complete=1
+    for f in "${FILES[@]}" config.conf; do
+        [[ -f $SRC/$f && ! -L $SRC/$f ]] || complete=0
+    done
+    if [[ $complete == 0 || ( -n $DEST && $SRC == "$DEST" ) ]]; then
+        for cmd in curl tar; do command -v "$cmd" >/dev/null || { echo "Missing required command for GitHub download: $cmd" >&2; exit 1; }; done
+        umask 077
+        WORK=$(mktemp -d)
+        trap 'rm -rf -- "$WORK"' EXIT
+        trap 'exit 130' INT
+        trap 'exit 143' TERM
+        archive=$WORK/source.tar.gz
+        source_dir=$WORK/source
+        mkdir "$source_dir"
+        URL=https://github.com/$REPOSITORY/archive/refs/heads/main.tar.gz
+        echo "Downloading $URL"
+        curl --disable --fail --location --silent --show-error --proto '=https' --proto-redir '=https' --connect-timeout 10 --max-time 120 --retry 2 --retry-max-time 150 -H 'Cache-Control: no-cache' -o "$archive" "$URL" || { echo 'Download failed; installation unchanged.' >&2; exit 1; }
+        tar -tzf "$archive" > "$WORK/members"
+        prefix=${REPOSITORY##*/}-main/
+        # Read only safe top-level entries as bytes, never extract archive paths,
+        # symlinks, hardlinks or special files into the filesystem. Future root
+        # files are available to the freshly downloaded installer automatically.
+        declare -A seen=()
+        while IFS= read -r member; do
+            [[ $member == "$prefix"* ]] || continue
+            name=${member#"$prefix"}
+            [[ $name =~ ^[A-Za-z0-9_][A-Za-z0-9._-]*$ ]] || continue
+            [[ ! ${seen[$name]+x} ]] || { echo "Duplicate archive member: $name" >&2; exit 1; }
+            seen[$name]=1
+            tar -xOzf "$archive" -- "$member" > "$source_dir/$name"
+        done < "$WORK/members"
+        for f in "${FILES[@]}" config.conf; do
+            [[ -s $source_dir/$f ]] || { echo "Missing/empty downloaded file: $f" >&2; exit 1; }
+        done
+        for f in common.sh system-info.sh collect-network-fs.sh install.sh; do bash -n "$source_dir/$f"; done
+        if [[ -n $DEST ]]; then
+            printf '\n===== AVAILABLE UPDATE =====\nInstalled: %s\nDownloaded: %s\n' "$(cat "$DEST/VERSION" 2>/dev/null || echo unknown)" "$(cat "$source_dir/VERSION")"
+            changed=0
+            # Compare the installer too, even if VERSION was not bumped.
+            for f in "${FILES[@]}"; do
+                if [[ ! -f $DEST/$f ]]; then printf '  ADDED      %s\n' "$f"; changed=1
+                elif ! cmp -s -- "$source_dir/$f" "$DEST/$f"; then printf '  CHANGED    %s\n' "$f"; changed=1
+                else printf '  UNCHANGED  %s\n' "$f"; fi
+            done
+            if (( ! changed )) && [[ -f $DEST/config.conf && -f $PROFILE && -f $SERVICE && -f $TIMER && -f $STATE/repository && $(cat "$STATE/repository") == "$REPOSITORY" ]]; then
+                echo 'Already up to date. No files changed.'; exit 0
+            fi
+            printf 'Configuration and installation directory will be retained.\n'
+            read -r -p 'Apply the planned update? [y/N]: ' answer || exit 1
+            [[ $answer =~ ^([yY]|[yY][eE][sS])$ ]] || { echo 'Cancelled.'; exit 0; }
+        fi
+        umask 022
+        SYSTEM_INFO_REPOSITORY=$REPOSITORY bash "$source_dir/install.sh" --local
+        exit 0
+    fi
 fi
 if [[ -z $DEST ]]; then
     read -r -p "Installation directory [$DEFAULT]: " requested
@@ -80,6 +150,15 @@ if [[ -z $DEST ]]; then
 else echo "Using saved installation directory: $DEST"; fi
 for f in "${FILES[@]}" config.conf; do [[ -f $SRC/$f && ! -L $SRC/$f ]] || { echo "Missing source file: $f" >&2; exit 1; }; done
 for f in common.sh system-info.sh collect-network-fs.sh install.sh; do bash -n "$SRC/$f"; done
+# Validate the existing configuration before replacing any installed code.
+if [[ -e $DEST/config.conf || -L $DEST/config.conf ]]; then
+    [[ -f $DEST/config.conf && ! -L $DEST/config.conf && $(stat -c '%u:%h' -- "$DEST/config.conf") == 0:1 ]] || { echo 'Unsafe config.conf' >&2; exit 1; }
+    cfg=$DEST/config.conf
+else cfg=$SRC/config.conf; fi
+( source "$SRC/common.sh"; load_config "$cfg" )
+for f in "${FILES[@]}"; do
+    [[ ! -L $DEST/$f && ( ! -e $DEST/$f || -f $DEST/$f ) ]] || { echo "Unsafe target: $DEST/$f" >&2; exit 1; }
+done
 [[ -d $DEST ]] || install -d -m 0755 "$DEST"
 [[ -d $STATE ]] || install -d -m 0755 "$STATE"
 trusted_path "$STATE" || { echo "Unsafe installer state directory." >&2; exit 1; }
@@ -96,6 +175,7 @@ chown root:root "$DEST/config.conf"; chmod 0644 "$DEST/config.conf"
 source "$DEST/common.sh"
 load_config "$DEST/config.conf"
 printf '%s\n' "$DEST" | write_managed "$STATE/install-path"
+printf '%s\n' "$REPOSITORY" | write_managed "$STATE/repository"
 # POSIX profile hook; no output from noninteractive shells, non-SSH, or remote commands.
 write_managed "$PROFILE" <<PROFILE_EOF
 $MARKER
@@ -152,4 +232,4 @@ systemctl daemon-reload
 systemctl enable --now system-info.timer
 systemctl restart system-info.timer
 systemctl start --no-block system-info.service
-printf '\nInstalled: %s\nManual run: %s/system-info.sh\nUpdate: run install.sh from the new archive.\nUninstall: %s/install.sh --uninstall\n' "$DEST" "$DEST" "$DEST"
+printf '\nInstalled: %s\nManual run: %s/system-info.sh\nUpdate: sudo bash %s/install.sh\nLocal reconfigure: sudo bash %s/install.sh --local\nUninstall: sudo bash %s/install.sh --uninstall\n' "$DEST" "$DEST" "$DEST" "$DEST" "$DEST"

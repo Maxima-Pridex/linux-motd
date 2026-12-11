@@ -3,9 +3,9 @@
 [Русская документация](README.ru.md)
 
 Lightweight Linux resource summary for interactive SSH administrator logins.
-No external APIs, extra packages, or permanently running collector process.
+No external APIs at login, extra packages, or permanently running collector process.
 
-**Version 0.1.0 — initial preview.** Targets Ubuntu 22.04+, CentOS Stream 9,
+**Version 0.1.1 — preview with GitHub installer updates.** Targets Ubuntu 22.04+, CentOS Stream 9,
 Debian 12+, Rocky Linux 9 and AlmaLinux 9 with Bash and systemd. Tested in a
 Debian container and with simulated mounts/installer; live SSH/systemd and
 network filesystem failure tests on target servers are still required.
@@ -39,7 +39,14 @@ use ASCII bars. Warning and critical thresholds default to 80% and 90%.
 
 ## Install / update / remove
 
-Extract the archive into a temporary directory, enter `linux-system-info`, run:
+Download the standalone installer (review it before running as root):
+
+```sh
+curl -fL https://raw.githubusercontent.com/Maxima-Pridex/linux-system-info/main/install.sh -o install.sh
+sudo bash install.sh
+```
+
+Alternatively, extract a source archive, enter `linux-system-info`, run:
 
 ```sh
 sudo bash install.sh
@@ -61,7 +68,25 @@ Manual run, using the default location:
 /usr/scripts/system-info/system-info.sh
 ```
 
-To update, extract a newer archive and run its `install.sh`. To uninstall:
+To update, run the installed copy:
+
+```sh
+sudo bash /usr/scripts/system-info/install.sh
+```
+
+It downloads the current `main` archive into a private temporary directory,
+validates the required files and Bash syntax, compares program files, and asks
+for confirmation before updating. If unchanged, it exits without reinstalling.
+The downloaded installer applies the changes; `config.conf` and the saved path
+are retained. Download or validation failures occur before installation changes.
+GitHub access requires `curl` and `tar`; no internet access is needed for
+login or periodic filesystem collection. The source defaults to
+`Maxima-Pridex/linux-system-info`; to use another GitHub owner/repository,
+run `sudo env SYSTEM_INFO_REPOSITORY=owner/name bash install.sh`. The chosen
+repository is saved in `/etc/system-info/repository`.
+
+For offline installation or to reapply local settings, run `install.sh --local`
+from a complete source tree or the installed directory. To uninstall:
 
 ```sh
 sudo bash /usr/scripts/system-info/install.sh --uninstall
@@ -82,7 +107,7 @@ warns and preserves the saved symlink instead of overwriting an unrelated file.
 - Ubuntu's standard `50-landscape-sysinfo` hook is disabled system-wide while
   installed; other MOTD messages are left unchanged. This means non-admins no
   longer see that particular stock summary. Package upgrades may restore the
-  original hook; rerun the installer if duplicate output appears.
+  original hook; rerun the installed installer with `--local` if duplicate output appears.
 - CPU, memory, uptime, load, global non-container IPs, local filesystem stats
   and Ubuntu reboot-required marker are obtained at invocation. Inode usage is
   shown as a warning when a threshold is reached. Filesystem usage is calculated
@@ -113,7 +138,7 @@ Edit `config.conf` in the installation directory. `0` and `1` toggle features.
 Defaults: warning 80%, critical 90%, 20-character bars, network interval 300s,
 colors, bars, IP, CPU model and network filesystems enabled. `ADMIN_GROUPS` is a
 space-separated list of group names without spaces. Rerun the installer after
-changing `NETWORK_INTERVAL` to regenerate the systemd timer. `SHOW_NETWORK_FS=0`
+changing `NETWORK_INTERVAL` with `--local` to regenerate the systemd timer. `SHOW_NETWORK_FS=0`
 causes the dispatcher to exit without collecting.
 
 ## Diagnostics and limitations

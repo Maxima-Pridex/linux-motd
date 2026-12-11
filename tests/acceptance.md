@@ -9,6 +9,9 @@ session open throughout login tests.
    `systemd-analyze verify /etc/systemd/system/system-info.{service,timer}`.
 2. Reinstall from a separate extracted archive. Verify no prompt, no duplicate
    profile hook, same path, unchanged custom config and permissions.
+   Also test standalone GitHub installation, installed-copy update (approve/cancel),
+   unchanged source, offline `--local`, and a failed download. Confirm config
+   and path remain unchanged and no GitHub request occurs on SSH login.
 3. SSH as root, a sudo/wheel user, and an ordinary user. Verify exactly one
    summary for each admin, none for ordinary users. Verify `ssh host true`,
    `ssh -t host true`, SCP, SFTP and Ansible command output remain unchanged.
