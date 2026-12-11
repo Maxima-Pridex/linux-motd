@@ -1,11 +1,11 @@
-# linux-system-info
+# linux-motd
 
 [Русская документация](README.ru.md)
 
 Lightweight Linux resource summary for interactive SSH administrator logins.
 No external APIs at login, extra packages, or permanently running collector process.
 
-**Version 0.1.1 — preview with GitHub installer updates.** Targets Ubuntu 22.04+, CentOS Stream 9,
+**Version 0.1.2 — preview with GitHub installer updates and the new project name.** Targets Ubuntu 22.04+, CentOS Stream 9,
 Debian 12+, Rocky Linux 9 and AlmaLinux 9 with Bash and systemd. Tested in a
 Debian container and with simulated mounts/installer; live SSH/systemd and
 network filesystem failure tests on target servers are still required.
@@ -42,19 +42,19 @@ use ASCII bars. Warning and critical thresholds default to 80% and 90%.
 Download the standalone installer (review it before running as root):
 
 ```sh
-curl -fL https://raw.githubusercontent.com/Maxima-Pridex/linux-system-info/main/install.sh -o install.sh
+curl -fL https://raw.githubusercontent.com/Maxima-Pridex/linux-motd/main/install.sh -o install.sh
 sudo bash install.sh
 ```
 
-Alternatively, extract a source archive, enter `linux-system-info`, run:
+Alternatively, extract a source archive, enter `linux-motd`, run:
 
 ```sh
 sudo bash install.sh
 ```
 
 Only the first installation asks for a dedicated absolute path (default:
-`/usr/scripts/system-info`). The path is persisted in
-`/etc/system-info/install-path`. Existing installation settings are retained on
+`/usr/scripts/linux-motd`). The path is persisted in
+`/etc/linux-motd/install-path`. Existing installation settings are retained on
 update. The installer requires a running systemd and standard GNU utilities
 (Bash, coreutils, util-linux, awk); `ip` is optional for IP output. It does not
 install packages. The destination and its ancestors must be root-owned and not
@@ -65,13 +65,13 @@ administrator accounts (e.g. not under `/root` for non-root administrators).
 Manual run, using the default location:
 
 ```sh
-/usr/scripts/system-info/system-info.sh
+/usr/scripts/linux-motd/linux-motd.sh
 ```
 
 To update, run the installed copy:
 
 ```sh
-sudo bash /usr/scripts/system-info/install.sh
+sudo bash /usr/scripts/linux-motd/install.sh
 ```
 
 It downloads the current `main` archive into a private temporary directory,
@@ -81,15 +81,15 @@ The downloaded installer applies the changes; `config.conf` and the saved path
 are retained. Download or validation failures occur before installation changes.
 GitHub access requires `curl` and `tar`; no internet access is needed for
 login or periodic filesystem collection. The source defaults to
-`Maxima-Pridex/linux-system-info`; to use another GitHub owner/repository,
-run `sudo env SYSTEM_INFO_REPOSITORY=owner/name bash install.sh`. The chosen
-repository is saved in `/etc/system-info/repository`.
+`Maxima-Pridex/linux-motd`; to use another GitHub owner/repository,
+run `sudo env LINUX_MOTD_REPOSITORY=owner/name bash install.sh`. The chosen
+repository is saved in `/etc/linux-motd/repository`.
 
 For offline installation or to reapply local settings, run `install.sh --local`
 from a complete source tree or the installed directory. To uninstall:
 
 ```sh
-sudo bash /usr/scripts/system-info/install.sh --uninstall
+sudo bash /usr/scripts/linux-motd/install.sh --uninstall
 ```
 
 Uninstall disables the timer, removes the managed units and profile hook,
@@ -120,12 +120,12 @@ warns and preserves the saved symlink instead of overwriting an unrelated file.
   are not triggered; nested mounts beneath an indirect autofs parent are
   intentionally omitted. Unknown types are omitted. Global IPv4 and IPv6 addresses
   are shown, excluding typical virtual container interfaces.
-- `system-info.timer` runs a dispatcher about 30 seconds after boot and every
+- `linux-motd.timer` runs a dispatcher about 30 seconds after boot and every
   300 seconds after each dispatcher run. Installation requests an immediate
   first collection. A separate transient systemd service and lock per remote
   mount isolate failures; the worker's start timeout is 15 seconds. The login
   script never explicitly queries detected remote mounts. The cache is atomic,
-  validated, tied to mount identity, and stored in `/run/system-info/cache`.
+  validated, tied to mount identity, and stored in `/run/linux-motd/cache`.
   It is rebuilt after reboot. Missing, stale, and failed values are labeled.
 - A kernel D-state process cannot always be terminated. The per-mount lock
   prevents overlapping queries to the same target while such a process remains.
@@ -144,11 +144,11 @@ causes the dispatcher to exit without collecting.
 ## Diagnostics and limitations
 
 ```sh
-systemctl status system-info.timer
-systemctl list-timers system-info.timer
-journalctl -u system-info.service -n 50 --no-pager
-systemctl list-units 'system-info-fs-*'
-systemctl start --no-block system-info.service
+systemctl status linux-motd.timer
+systemctl list-timers linux-motd.timer
+journalctl -u linux-motd.service -n 50 --no-pager
+systemctl list-units 'linux-motd-fs-*'
+systemctl start --no-block linux-motd.service
 ```
 
 A live mount change between reading mountinfo and collecting local stats cannot
@@ -165,3 +165,6 @@ Before production rollout, run `bash tests/self-test.sh` in the source tree and
 perform live tests listed in `tests/acceptance.md` on both target distributions.
 
 MIT license.
+
+
+**Earlier preview:** If `linux-system-info` was installed, uninstall it using its original `install.sh --uninstall` first. Its `config.conf` is retained; copy it into the new dedicated installation directory before installing if you need the old settings.

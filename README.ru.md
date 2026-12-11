@@ -1,9 +1,9 @@
-# linux-system-info
+# linux-motd
 
 [English documentation](README.md)
 
 Компактная системная сводка для интерактивных SSH-подключений администраторов.
-Версия 0.1.1 — предварительная, с обновлением через GitHub. Целевые ОС: Ubuntu 22.04+, CentOS Stream 9,
+Версия 0.1.2 — предварительная, с обновлением через GitHub и новым названием проекта. Целевые ОС: Ubuntu 22.04+, CentOS Stream 9,
 Debian 12+, Rocky Linux 9 и AlmaLinux 9 с systemd. Проверки в реальных SSH-сессиях
 и с сетевыми дисками на целевых ОС ещё необходимы.
 
@@ -12,26 +12,26 @@ Debian 12+, Rocky Linux 9 и AlmaLinux 9 с systemd. Проверки в реа�
 Скачайте установщик (перед запуском от root проверьте его содержимое):
 
 ```bash
-curl -fL https://raw.githubusercontent.com/Maxima-Pridex/linux-system-info/main/install.sh -o install.sh
+curl -fL https://raw.githubusercontent.com/Maxima-Pridex/linux-motd/main/install.sh -o install.sh
 sudo bash install.sh
 ```
 
 Для локальной установки распакуйте архив, перейдите в каталог
-`linux-system-info` и выполните:
+`linux-motd` и выполните:
 
 ```bash
 sudo bash install.sh
 ```
 
 При первой установке будет только один запрос — каталог установки.
-Enter выбирает `/usr/scripts/system-info`. Каталог должен быть отдельным,
+Enter выбирает `/usr/scripts/linux-motd`. Каталог должен быть отдельным,
 с безопасными правами и принадлежать root. Для вывода у sudo/wheel каталог
 и его родители должны быть доступны этим пользователям (не внутри `/root`). Путь сохраняется в
-`/etc/system-info/install-path`. Для обновления достаточно запустить
+`/etc/linux-motd/install-path`. Для обновления достаточно запустить
 установленную копию:
 
 ```bash
-sudo bash /usr/scripts/system-info/install.sh
+sudo bash /usr/scripts/linux-motd/install.sh
 ```
 
 Установщик скачает архив ветки `main` во временный защищённый каталог,
@@ -40,17 +40,17 @@ sudo bash /usr/scripts/system-info/install.sh
 применяет скачанный установщик; путь и `config.conf` сохраняются. Ошибка
 скачивания или предварительной проверки не изменяет установленную версию.
 Для скачивания нужны `curl` и `tar`. При входе и фоновом сборе обращений
-к GitHub нет. Источник по умолчанию — `Maxima-Pridex/linux-system-info`.
-Для другого репозитория: `sudo env SYSTEM_INFO_REPOSITORY=owner/name bash install.sh`.
-Выбранный источник сохраняется в `/etc/system-info/repository`.
+к GitHub нет. Источник по умолчанию — `Maxima-Pridex/linux-motd`.
+Для другого репозитория: `sudo env LINUX_MOTD_REPOSITORY=owner/name bash install.sh`.
+Выбранный источник сохраняется в `/etc/linux-motd/repository`.
 Для установки без интернета или применения локальной конфигурации используйте
 `install.sh --local` из полного комплекта исходников или установленной копии.
 
 Ручной запуск и удаление (для стандартного пути):
 
 ```bash
-/usr/scripts/system-info/system-info.sh
-sudo bash /usr/scripts/system-info/install.sh --uninstall
+/usr/scripts/linux-motd/linux-motd.sh
+sudo bash /usr/scripts/linux-motd/install.sh --uninstall
 ```
 
 При удалении убираются созданные установщиком файлы и таймер, восстанавливается
@@ -78,7 +78,7 @@ swap, тип и заполненность значимых файловых с�
 и другие известные сетевые типы опрашиваются отдельными фоновыми worker-ами
 systemd. Таймер стартует автоматически, через 30 секунд после загрузки,
 и повторяет опрос каждые 300 секунд. Установщик также запускает первый опрос.
-Кэш хранится в `/run/system-info/cache`, очищается перезагрузкой и формируется
+Кэш хранится в `/run/linux-motd/cache`, очищается перезагрузкой и формируется
 заново. Для каждой точки — отдельная блокировка и служба, лимит запуска 15 сек.
 Если данных нет или они устарели, выводится соответствующая отметка.
 
@@ -91,10 +91,10 @@ systemd. Таймер стартует автоматически, через 30
 ## Диагностика
 
 ```bash
-systemctl status system-info.timer
-systemctl list-timers system-info.timer
-journalctl -u system-info.service -n 50 --no-pager
-systemctl list-units 'system-info-fs-*'
+systemctl status linux-motd.timer
+systemctl list-timers linux-motd.timer
+journalctl -u linux-motd.service -n 50 --no-pager
+systemctl list-units 'linux-motd-fs-*'
 ```
 
 ## Ограничения первой версии
@@ -109,3 +109,6 @@ systemctl list-units 'system-info-fs-*'
 
 См. `tests/acceptance.md` для проверки перед установкой в production.
 Лицензия MIT.
+
+
+**Предыдущая версия:** если был установлен `linux-system-info`, сначала удалите его прежним `install.sh --uninstall`. Файл `config.conf` сохраняется; при необходимости скопируйте его в новый выделенный каталог до установки.

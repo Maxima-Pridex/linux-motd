@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
-for f in common.sh system-info.sh collect-network-fs.sh install.sh; do bash -n "$f"; done
+for f in common.sh linux-motd.sh collect-network-fs.sh install.sh; do bash -n "$f"; done
 source ./common.sh
 load_config ./config.conf
 [[ $NETWORK_INTERVAL == 300 && $ADMIN_GROUPS == 'sudo wheel' ]]
@@ -38,7 +38,7 @@ printf '%s 0 101 ok 0 0 0 999 -1\n' "$sig" > "$tmp/cache"
 ! read_cache "$tmp/cache" "$sig"
 read -r total used avail pct inode < <(fs_stats /)
 (( total > 0 && used >= 0 && avail >= 0 && pct <= 100 ))
-LC_ALL=C ./system-info.sh > "$tmp/output"
+LC_ALL=C ./linux-motd.sh > "$tmp/output"
 grep -q 'System information - ' "$tmp/output"; grep -q '^RAM' "$tmp/output"
-[[ -z $(./system-info.sh --login) ]]
+[[ -z $(./linux-motd.sh --login) ]]
 printf 'PASS: syntax, config, mount filtering, remote classification, cache validation, filesystem stats, manual output, noninteractive login guard.\n'

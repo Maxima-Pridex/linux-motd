@@ -63,7 +63,7 @@ read_mounts
 for i in "${!M_TARGET[@]}"; do
     [[ ${M_MODE[i]} == remote ]] || continue
     key=$(mount_key "${M_TARGET[i]}")
-    unit="system-info-fs-${key}.service"
+    unit="linux-motd-fs-${key}.service"
     # Each mount has an independent transient unit, with a stable unit name.
     # --collect removes finished units; a blocked mount cannot delay another.
     if ! systemd-run --quiet --no-block --collect --unit="$unit" \

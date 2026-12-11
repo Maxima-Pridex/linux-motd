@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Shared helpers. Source only from a trusted installation directory.
-CACHE_ROOT=/run/system-info
+CACHE_ROOT=/run/linux-motd
 NETWORK_INTERVAL=300
 WARN_PERCENT=80
 CRIT_PERCENT=90

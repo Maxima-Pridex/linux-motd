@@ -6,7 +6,7 @@ session open throughout login tests.
 1. Install from a temporary source tree. Press Enter for the default path on one
    VM, use a custom root-owned path on the other. Check the saved install path,
    timer enablement, and manual summary. Verify installed units using
-   `systemd-analyze verify /etc/systemd/system/system-info.{service,timer}`.
+   `systemd-analyze verify /etc/systemd/system/linux-motd.{service,timer}`.
 2. Reinstall from a separate extracted archive. Verify no prompt, no duplicate
    profile hook, same path, unchanged custom config and permissions.
    Also test standalone GitHub installation, installed-copy update (approve/cancel),
@@ -29,6 +29,6 @@ session open throughout login tests.
 8. Uninstall. Verify timer/profile removed, Ubuntu stock hook restored, config
    retained, normal SSH and file transfers work. Reinstall if needed.
 
-Measure login summary runtime with `time /usr/scripts/system-info/system-info.sh`
+Measure login summary runtime with `time /usr/scripts/linux-motd/linux-motd.sh`
 on both VMs, with healthy and unavailable network mounts. Target <1 second on
 healthy servers. Record observed timings and any deviations.

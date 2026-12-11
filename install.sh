@@ -2,15 +2,15 @@
 set -euo pipefail
 export LC_ALL=C
 SRC=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
-STATE=/etc/system-info
-PROFILE=/etc/profile.d/system-info.sh
-SERVICE=/etc/systemd/system/system-info.service
-TIMER=/etc/systemd/system/system-info.timer
+STATE=/etc/linux-motd
+PROFILE=/etc/profile.d/linux-motd.sh
+SERVICE=/etc/systemd/system/linux-motd.service
+TIMER=/etc/systemd/system/linux-motd.timer
 LANDSCAPE=/etc/update-motd.d/50-landscape-sysinfo
-LANDSCAPE_LINK_BACKUP=$LANDSCAPE.system-info-disabled
-DEFAULT=/usr/scripts/system-info
-MARKER='# Managed by linux-system-info'
-FILES=(common.sh system-info.sh collect-network-fs.sh install.sh README.md README.ru.md LICENSE VERSION)
+LANDSCAPE_LINK_BACKUP=$LANDSCAPE.linux-motd-disabled
+DEFAULT=/usr/scripts/linux-motd
+MARKER='# Managed by linux-motd'
+FILES=(common.sh linux-motd.sh collect-network-fs.sh install.sh README.md README.ru.md LICENSE VERSION)
 [[ $EUID == 0 ]] || { echo 'Run this installer as root (sudo).'; exit 1; }
 [[ $# -le 1 ]] || { echo 'Usage: install.sh [--local|--uninstall]'; exit 2; }
 case ${1:-} in ''|--local|--uninstall) ;; *) echo 'Usage: install.sh [--local|--uninstall]'; exit 2;; esac
@@ -43,18 +43,24 @@ else
 fi
 # The repository is saved separately from runtime settings. An explicit override
 # supports renamed repositories and private mirrors with a public GitHub URL.
-REPOSITORY=${SYSTEM_INFO_REPOSITORY:-}
+REPOSITORY=${LINUX_MOTD_REPOSITORY:-}
 if [[ -z $REPOSITORY && -e $STATE/repository ]]; then
     [[ -f $STATE/repository && ! -L $STATE/repository && $(stat -c %u -- "$STATE/repository") == 0 ]] || { echo 'Unsafe repository state.' >&2; exit 1; }
     IFS= read -r REPOSITORY < "$STATE/repository"
 fi
-REPOSITORY=${REPOSITORY:-Maxima-Pridex/linux-system-info}
+REPOSITORY=${REPOSITORY:-Maxima-Pridex/linux-motd}
 [[ $REPOSITORY =~ ^[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*$ && ${REPOSITORY##*/} != *.git ]] || { echo 'Invalid GitHub repository (expected owner/name).' >&2; exit 1; }
 for f in "$PROFILE" "$SERVICE" "$TIMER"; do managed_or_absent "$f" || { echo "Refusing to overwrite an unmanaged file: $f" >&2; exit 1; }; done
+# Avoid two login hooks/timers and conflicting ownership of Ubuntu's MOTD.
+# Preview installations under the former name must be uninstalled first.
+if [[ ${1:-} != --uninstall && ( -e /etc/system-info/install-path || -e /etc/profile.d/system-info.sh || -e /etc/systemd/system/system-info.timer ) ]]; then
+    echo 'Legacy linux-system-info installation detected. Uninstall it using its original install.sh --uninstall first; retain config.conf for reuse.' >&2
+    exit 1
+fi
 if [[ ${1:-} == --uninstall ]]; then
     [[ -n $DEST ]] || { echo 'Not installed.'; exit 0; }
-    systemctl disable --now system-info.timer || true
-    systemctl stop --no-block system-info.service 'system-info-fs-*.service' || true
+    systemctl disable --now linux-motd.timer || true
+    systemctl stop --no-block linux-motd.service 'linux-motd-fs-*.service' || true
     rm -f -- "$PROFILE" "$SERVICE" "$TIMER"
     if [[ -f $STATE/landscape-mode && -f $LANDSCAPE && ! -L $LANDSCAPE ]]; then
         read -r mode < "$STATE/landscape-mode"; [[ $mode =~ ^[0-7]{3,4}$ ]] && chmod "$mode" "$LANDSCAPE"
@@ -68,7 +74,7 @@ if [[ ${1:-} == --uninstall ]]; then
     fi
     systemctl daemon-reload
     # Do not unlink locks: a D-state worker may still hold one. They vanish on reboot.
-    rm -rf -- /run/system-info/cache
+    rm -rf -- /run/linux-motd/cache
     for f in "${FILES[@]}"; do rm -f -- "$DEST/$f"; done
     rm -f -- "$STATE/install-path" "$STATE/landscape-mode" "$STATE/landscape-link" "$STATE/repository"
     rmdir "$STATE" 2>/dev/null || true
@@ -114,7 +120,7 @@ if [[ ${1:-} != --local ]]; then
         for f in "${FILES[@]}" config.conf; do
             [[ -s $source_dir/$f ]] || { echo "Missing/empty downloaded file: $f" >&2; exit 1; }
         done
-        for f in common.sh system-info.sh collect-network-fs.sh install.sh; do bash -n "$source_dir/$f"; done
+        for f in common.sh linux-motd.sh collect-network-fs.sh install.sh; do bash -n "$source_dir/$f"; done
         if [[ -n $DEST ]]; then
             printf '\n===== AVAILABLE UPDATE =====\nInstalled: %s\nDownloaded: %s\n' "$(cat "$DEST/VERSION" 2>/dev/null || echo unknown)" "$(cat "$source_dir/VERSION")"
             changed=0
@@ -132,7 +138,7 @@ if [[ ${1:-} != --local ]]; then
             [[ $answer =~ ^([yY]|[yY][eE][sS])$ ]] || { echo 'Cancelled.'; exit 0; }
         fi
         umask 022
-        SYSTEM_INFO_REPOSITORY=$REPOSITORY bash "$source_dir/install.sh" --local
+        LINUX_MOTD_REPOSITORY=$REPOSITORY bash "$source_dir/install.sh" --local
         exit 0
     fi
 fi
@@ -149,7 +155,7 @@ if [[ -z $DEST ]]; then
     fi
 else echo "Using saved installation directory: $DEST"; fi
 for f in "${FILES[@]}" config.conf; do [[ -f $SRC/$f && ! -L $SRC/$f ]] || { echo "Missing source file: $f" >&2; exit 1; }; done
-for f in common.sh system-info.sh collect-network-fs.sh install.sh; do bash -n "$SRC/$f"; done
+for f in common.sh linux-motd.sh collect-network-fs.sh install.sh; do bash -n "$SRC/$f"; done
 # Validate the existing configuration before replacing any installed code.
 if [[ -e $DEST/config.conf || -L $DEST/config.conf ]]; then
     [[ -f $DEST/config.conf && ! -L $DEST/config.conf && $(stat -c '%u:%h' -- "$DEST/config.conf") == 0:1 ]] || { echo 'Unsafe config.conf' >&2; exit 1; }
@@ -183,10 +189,10 @@ case \$- in
     *i*)
         case \$0 in
             -*)
-                if [ -n "\${SSH_TTY:-}" ] && [ -n "\${SSH_CONNECTION:-}" ] && [ -t 0 ] && [ -t 1 ] && [ -z "\${SYSTEM_INFO_SHOWN:-}" ]; then
-                    SYSTEM_INFO_SHOWN=1
-                    export SYSTEM_INFO_SHOWN
-                    /bin/bash '$DEST/system-info.sh' --login || :
+                if [ -n "\${SSH_TTY:-}" ] && [ -n "\${SSH_CONNECTION:-}" ] && [ -t 0 ] && [ -t 1 ] && [ -z "\${LINUX_MOTD_SHOWN:-}" ]; then
+                    LINUX_MOTD_SHOWN=1
+                    export LINUX_MOTD_SHOWN
+                    /bin/bash '$DEST/linux-motd.sh' --login || :
                 fi
                 ;;
         esac
@@ -196,7 +202,7 @@ PROFILE_EOF
 write_managed "$SERVICE" <<SERVICE_EOF
 $MARKER
 [Unit]
-Description=Dispatch Linux system-info network filesystem collectors
+Description=Dispatch linux-motd network filesystem collectors
 [Service]
 Type=oneshot
 ExecStart=/bin/bash "$DEST/collect-network-fs.sh"
@@ -205,12 +211,12 @@ SERVICE_EOF
 write_managed "$TIMER" <<TIMER_EOF
 $MARKER
 [Unit]
-Description=Refresh Linux system-info network filesystem cache
+Description=Refresh linux-motd network filesystem cache
 [Timer]
 OnBootSec=30s
 OnUnitInactiveSec=${NETWORK_INTERVAL}s
 AccuracySec=1s
-Unit=system-info.service
+Unit=linux-motd.service
 [Install]
 WantedBy=timers.target
 TIMER_EOF
@@ -229,7 +235,7 @@ elif [[ -f $LANDSCAPE ]]; then
     chmod a-x "$LANDSCAPE"
 fi
 systemctl daemon-reload
-systemctl enable --now system-info.timer
-systemctl restart system-info.timer
-systemctl start --no-block system-info.service
-printf '\nInstalled: %s\nManual run: %s/system-info.sh\nUpdate: sudo bash %s/install.sh\nLocal reconfigure: sudo bash %s/install.sh --local\nUninstall: sudo bash %s/install.sh --uninstall\n' "$DEST" "$DEST" "$DEST" "$DEST" "$DEST"
+systemctl enable --now linux-motd.timer
+systemctl restart linux-motd.timer
+systemctl start --no-block linux-motd.service
+printf '\nInstalled: %s\nManual run: %s/linux-motd.sh\nUpdate: sudo bash %s/install.sh\nLocal reconfigure: sudo bash %s/install.sh --local\nUninstall: sudo bash %s/install.sh --uninstall\n' "$DEST" "$DEST" "$DEST" "$DEST" "$DEST"
