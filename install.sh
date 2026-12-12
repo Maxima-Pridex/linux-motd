@@ -94,26 +94,12 @@ if [[ ${1:-} != --local ]]; then
             seen[$name]=1
             tar -xOzf "$archive" -- "$member" > "$source_dir/$name"
         done < "$WORK/members"
-        for f in "${FILES[@]}" config.conf; do
-            [[ -s $source_dir/$f ]] || { echo "Missing/empty downloaded file: $f" >&2; exit 1; }
-        done
-        for f in "${FILES[@]}"; do [[ $f != *.sh ]] || bash -n "$source_dir/$f"; done
-        if [[ -n $DEST ]]; then
-            printf '\n===== AVAILABLE UPDATE =====\nInstalled: %s\nDownloaded: %s\n' "$(cat "$DEST/VERSION" 2>/dev/null || echo unknown)" "$(cat "$source_dir/VERSION")"
-            changed=0
-            # Compare the installer too, even if VERSION was not bumped.
-            for f in "${FILES[@]}"; do
-                if [[ ! -f $DEST/$f ]]; then printf '  ADDED      %s\n' "$f"; changed=1
-                elif ! cmp -s -- "$source_dir/$f" "$DEST/$f"; then printf '  CHANGED    %s\n' "$f"; changed=1
-                else printf '  UNCHANGED  %s\n' "$f"; fi
-            done
-            if (( ! changed )) && [[ -f $DEST/config.conf && -f $PROFILE && -f $SERVICE && -f $TIMER && -f $STATE/repository && $(cat "$STATE/repository") == "$REPOSITORY" ]]; then
-                echo 'Already up to date. No files changed.'; exit 0
-            fi
-            printf 'Configuration and installation directory will be retained.\n'
-            read -r -p 'Apply the planned update? [y/N]: ' answer || exit 1
-            [[ $answer =~ ^([yY]|[yY][eE][sS])$ ]] || { echo 'Cancelled.'; exit 0; }
-        fi
+        # Only the downloaded installer knows the new managed file inventory.
+        # Do not validate or compare against the old FILES list here: files can
+        # be introduced or retired in later versions.
+        [[ -s $source_dir/install.sh ]] || { echo 'Missing downloaded installer.' >&2; exit 1; }
+        bash -n "$source_dir/install.sh"
+        printf '\nPreparing update with the downloaded installer.\n'
         umask 022
         LINUX_MOTD_REPOSITORY=$REPOSITORY bash "$source_dir/install.sh" --local
         exit 0
@@ -142,6 +128,45 @@ else cfg=$SRC/config.conf; fi
 for f in "${FILES[@]}"; do
     [[ ! -L $DEST/$f && ( ! -e $DEST/$f || -f $DEST/$f ) ]] || { echo "Unsafe target: $DEST/$f" >&2; exit 1; }
 done
+# The 1.0 layout deliberately disables legacy bars once, with approval.
+# Subsequent versions preserve an administrator's explicit choice.
+migrate_bars=0
+if [[ -f $DEST/VERSION && -f $DEST/config.conf && $(cat "$DEST/VERSION") == 0.* ]] && grep -Fxq 'SHOW_BARS=1' "$DEST/config.conf"; then migrate_bars=1; fi
+# Plan using THIS (fresh) installer's complete inventory, after validation and
+# before touching any installed file. This also covers offline source updates.
+if [[ -f $STATE/install-path ]]; then
+    printf '\n===== AVAILABLE UPDATE =====\nInstalled: %s\nDownloaded: %s\n' "$(cat "$DEST/VERSION" 2>/dev/null || echo unknown)" "$(cat "$SRC/VERSION")"
+    changed=0
+    for f in "${FILES[@]}"; do
+        if [[ ! -f $DEST/$f ]]; then printf '  ADDED      %s\n' "$f"; changed=1
+        elif ! cmp -s -- "$SRC/$f" "$DEST/$f"; then printf '  CHANGED    %s\n' "$f"; changed=1
+        else printf '  UNCHANGED  %s\n' "$f"; fi
+    done
+    # Missing integration files or new configuration keys require repair even
+    # when all managed program files are identical.
+    if [[ ! -f $DEST/config.conf ]]; then changed=1; fi
+    for f in "$PROFILE" "$SERVICE" "$TIMER"; do
+        [[ -f $f ]] || changed=1
+    done
+    if ( source "$SRC/common.sh"; load_config "$cfg"; (( SHOW_UPDATES )) ); then
+        for f in /etc/systemd/system/linux-motd-updates.service /etc/systemd/system/linux-motd-updates.timer; do
+            [[ -f $f ]] || changed=1
+        done
+    fi
+    if [[ -f $DEST/config.conf ]]; then
+        for key in SHOW_SYSTEM_TIME SHOW_UPDATES SHOW_FAILED_SERVICES SHOW_REBOOT_REQUIRED SHOW_PROJECT_URL SHOW_ZRAM UPDATE_CHECK_INTERVAL; do
+            grep -q "^${key}=" "$DEST/config.conf" || changed=1
+        done
+    fi
+    [[ -f $STATE/repository && $(cat "$STATE/repository") == "$REPOSITORY" ]] || changed=1
+    if (( ! changed )); then
+        echo 'Already up to date. No files changed.'; exit 0
+    fi
+    printf 'Configuration and installation directory will be retained.\n'
+    if (( migrate_bars )); then printf '  CHANGED    config.conf: SHOW_BARS=1 -> 0 (new compact layout; can be re-enabled)\n'; fi
+    read -r -p 'Apply the planned update? [y/N]: ' answer || exit 1
+    [[ $answer =~ ^([yY]|[yY][eE][sS])$ ]] || { echo 'Cancelled.'; exit 0; }
+fi
 [[ -d $DEST ]] || install -d -m 0755 "$DEST"
 [[ -d $STATE ]] || install -d -m 0755 "$STATE"
 trusted_path "$STATE" || { echo "Unsafe installer state directory." >&2; exit 1; }
@@ -157,7 +182,7 @@ if [[ ! -e $DEST/config.conf ]]; then install -m 0644 "$SRC/config.conf" "$DEST/
 chown root:root "$DEST/config.conf"; chmod 0644 "$DEST/config.conf"
 if [[ $SRC != "$DEST" ]]; then
     tmp=$(mktemp "$DEST/.config.XXXXXX")
-    cat "$DEST/config.conf" > "$tmp"
+    if (( migrate_bars )); then sed 's/^SHOW_BARS=1$/SHOW_BARS=0/' "$DEST/config.conf" > "$tmp"; else cat "$DEST/config.conf" > "$tmp"; fi
     for key in SHOW_SYSTEM_TIME SHOW_UPDATES SHOW_FAILED_SERVICES SHOW_REBOOT_REQUIRED SHOW_PROJECT_URL SHOW_ZRAM UPDATE_CHECK_INTERVAL; do
         if ! grep -q "^${key}=" "$DEST/config.conf"; then printf '\n'; grep -m1 "^${key}=" "$SRC/config.conf"; fi
     done >> "$tmp"

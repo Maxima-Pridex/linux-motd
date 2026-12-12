@@ -7,7 +7,7 @@ session open throughout login tests.
    VM (expected `/opt/linux-motd`), use a custom root-owned path on the other. Check the saved install path,
    timer enablement, and manual summary. Verify installed units using
    `systemd-analyze verify /etc/systemd/system/linux-motd.{service,timer}`.
-2. Reinstall from a separate extracted archive. Verify no prompt, no duplicate
+2. Reinstall from a separate extracted archive. Verify no prompt if unchanged; approve/cancel changed files, no duplicate
    profile hook, same path, unchanged custom config and permissions.
    Also test standalone GitHub installation, installed-copy update (approve/cancel),
    unchanged source, offline source-tree install, and a failed download. Confirm config
@@ -32,7 +32,7 @@ session open throughout login tests.
    repeated installation, manual `/root/menu.sh`, and restoration on uninstall.
    Verify unrelated edits to `/root/.bash_profile` survive and a modified marker
    is not overwritten. Check owner, mode and SELinux context on the live VM.
-9. Run config.sh; change the update interval, verify the timer; cancel or enter an invalid value and verify that configuration is unchanged. Check package cache on Ubuntu and CentOS, ZRAM and mixed swap against /proc/swaps, and verify no repository refresh occurs. Test updating from 0.1.4.
+9. Run config.sh; change the update interval, verify the timer; cancel or enter an invalid value and verify that configuration is unchanged. Check package cache on Ubuntu and CentOS, ZRAM and mixed swap against /proc/swaps, and verify no repository refresh occurs. Test updating from 0.1.4 and 0.1.5; verify the explicit one-time SHOW_BARS migration and preserve all other settings. for a single complete preview, use the fresh standalone installer once. Verify future updates list new files before confirmation.
 10. Uninstall using uninstall.sh. Verify timer/profile removed, Ubuntu stock hook restored, config
    retained, normal SSH and file transfers work. Reinstall if needed.
 

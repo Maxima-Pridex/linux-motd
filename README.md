@@ -5,42 +5,35 @@
 Lightweight Linux resource summary for interactive SSH administrator logins.
 No external APIs at login, extra packages, or permanently running collector process.
 
-**Version 0.1.5 — preview with adaptive layout, ZRAM and cached package information.** Targets Ubuntu 22.04+, CentOS Stream 9,
+**Version 1.0.0 — compact adaptive layout, ZRAM and cached package information.** Targets Ubuntu 22.04+, CentOS Stream 9,
 Debian 12+, Rocky Linux 9 and AlmaLinux 9 with Bash and systemd. Tested in a
 Debian container and with simulated mounts/installer; live SSH/systemd and
 network filesystem failure tests on target servers are still required.
 
 ```text
-Linux MOTD v0.1.5 | portal
-https://github.com/Maxima-Pridex/linux-motd
-----------------------------------------------------------------------------------------------------
-OS: CentOS Stream 9                               Kernel: 5.14.0
-Uptime: 12d 4h 15m                                Time: 2026-12-12 13:15:00 MSK (+03:00)
-CPU: Intel Xeon (8 logical CPUs)                  Load: 0.24 / 0.31 / 0.28
+Linux MOTD v1.0.0 | portal  https://github.com/Maxima-Pridex/linux-motd
 
-Network interfaces
-  eth0            10.0.10.50/24
+OS: CentOS Stream 9                     Kernel: 5.14.0
+Uptime: 12d 4h 15m                      Time: 2026-12-12 13:15:00 MSK
+CPU: Intel Xeon (8 logical CPUs)        Load: 0.24 / 0.31 / 0.28
+Network: eth0 10.0.10.50/24
 
-Memory
-RAM               ████████░░░░░░░░░░░░  38%  6.1 GiB / 16 GiB        Free: 9.9 GiB
-Swap              █░░░░░░░░░░░░░░░░░░░   3%  0.1 GiB / 4 GiB         Free: 3.9 GiB
+Resources                               Use   Used     Total    Free
+RAM                                      38%  6.1 GiB  16 GiB   9.9 GiB
+Swap                                      3%  100 MiB  4 GiB    3.9 GiB
+ZRAM (lzo-rle, Ratio: 3.0, RAM: 2 GiB)    75%  6 GiB    8 GiB    2 GiB
 
-Filesystems
-/ (xfs)           █████████░░░░░░░░░░░  43%  43 GiB / 100 GiB        Free: 57 GiB
-/data (xfs)       █████████████████░░░  87%  435 GiB / 500 GiB       Free: 65 GiB
+/ (xfs)                                  43%  43 GiB   100 GiB  57 GiB
+/cloud (WebDAV)                          65%  146 GiB  225 GiB  79 GiB
 
 System updates
-Available: 12                                     Security: N/A
-Last check: Unknown                               Last update: 2026-12-08 21:45
-
-System alerts
-WARNING: /data usage 87%
-----------------------------------------------------------------------------------------------------
+Available: 12                           Security: N/A
+Last check: Unknown                     Last update: 2026-12-08 21:45
 ```
 
 Illustrative data; actual layout depends on terminal width and mount names.
 Colors are used only on a terminal; `NO_COLOR` disables them. Non-UTF-8 locales
-use ASCII bars. Warning and critical thresholds default to 80% and 90%.
+use ASCII bars if enabled. Warning and critical thresholds default to 80% and 90%.
 
 ## Install / update / remove
 
@@ -81,11 +74,15 @@ To update, run the installed copy:
 sudo bash /opt/linux-motd/install.sh
 ```
 
-It downloads the current `main` archive into a private temporary directory,
-validates the required files and Bash syntax, compares program files, and asks
+It downloads the current `main` archive into a private temporary directory and
+hands control to the downloaded installer. The new installer validates its own
+managed files and Bash syntax, lists added, changed and unchanged files, and asks
 for confirmation before updating. If unchanged, it exits without reinstalling.
-The downloaded installer applies the changes; `config.conf` and the saved path
-are retained. Download or validation failures occur before installation changes.
+The saved path and configuration are retained, except that upgrading from 0.x to 1.0.0 switches `SHOW_BARS=1` to `0` once, explicitly listed in the approved update plan. Re-enable bars using `config.sh` if desired. Download or validation failures
+occur before installation changes.
+When upgrading from 0.1.5 or earlier, the old installer may show its incomplete
+preview first. To avoid a second confirmation, use the standalone download
+command above once instead; the saved installation directory is reused.
 GitHub access requires `curl` and `tar`; no internet access is needed for
 login or periodic filesystem collection. The source defaults to
 `Maxima-Pridex/linux-motd`; to use another GitHub owner/repository,
@@ -135,7 +132,7 @@ Other third-party login menus are not modified.
   and Ubuntu reboot-required marker are obtained at invocation. Inode usage is
   shown as a warning when a threshold is reached. Filesystem usage is calculated
   with the same available-block basis as `df`; reserved blocks are not counted
-  as free. Swap is omitted as a bar when not configured.
+  as free. Unconfigured swap is labeled as such.
 - Mount discovery reads `/proc/self/mountinfo`, without traversing directories.
   Common local filesystem types are recognized; common remote types and generic
   FUSE are collected in the background. Pseudo filesystems, overlay, loop,
@@ -159,7 +156,7 @@ Other third-party login menus are not modified.
 
 Run `sudo bash /opt/linux-motd/config.sh` to edit `config.conf` in the installation directory, validate the edited copy and apply settings. `0` and `1` toggle features.
 Defaults: warning 80%, critical 90%, 20-character bars, network interval 300s,
-colors, bars, IP, CPU model and network filesystems enabled. `ADMIN_GROUPS` is a
+colors, IP, CPU model and network filesystems enabled; bars disabled (`SHOW_BARS=0`). `ADMIN_GROUPS` is a
 space-separated list of group names without spaces. The configuration editor reapplies timers when interval or integration settings change. `SHOW_NETWORK_FS=0`
 causes the dispatcher to exit without collecting.
 

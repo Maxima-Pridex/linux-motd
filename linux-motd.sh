@@ -27,24 +27,13 @@ if [[ -t 1 ]]; then
     size=$(stty size <&1 2>/dev/null) && cols=${size##* }
 fi
 [[ $cols =~ ^[0-9]{1,4}$ ]] && (( cols > 0 )) || cols=80
-width=$BAR_WIDTH
-# Reserve shared columns; shrink the bar first, then use an explicit stacked layout.
-label_width=18; value_width=24; free_width=19
-max_bar=$((cols-label_width-value_width-free_width-9))
-if (( max_bar < width )); then width=$max_bar; fi
-(( width >= 5 )) || width=5
-if (( ! SHOW_BARS )); then width=0; fi
-stacked=0
-(( cols >= label_width+width+value_width+free_width+9 )) || stacked=1
 section() { printf '\n%s%s%s\n' "$BLUE" "$1" "$RESET"; }
-line_rule() { local n=$cols line; (( n > 120 )) && n=120; printf -v line '%*s' "$n" ''; printf '%s%s%s\n' "$DIM" "${line// /-}" "$RESET"; }
-# Use one common start position for the right-hand fields.
-second_col=$((cols/2)); (( second_col > 60 )) && second_col=60
+second_col=0
 pair() {
-    local left=$1 right=$2
+    local left=$1 right=$2 painted=${3:-$2}
     if [[ -z $right ]]; then printf '%s\n' "$left"
-    elif (( ${#left}+2 <= second_col && second_col+${#right} <= cols )); then printf '%-*s%s\n' "$second_col" "$left" "$right"
-    else printf '%s\n%s\n' "$left" "$right"; fi
+    elif (( ${#left}+2 <= second_col && second_col+${#right} <= cols )); then printf '%-*s%s\n' "$second_col" "$left" "$painted"
+    else printf '%s\n%s\n' "$left" "$painted"; fi
 }
 
 human() {
@@ -57,29 +46,64 @@ human() {
     if [[ $unit == B || $tenth == 0 || $n -ge 100 ]]; then printf '%s %s' "$n" "$unit"; else printf '%s.%s %s' "$n" "$tenth" "$unit"; fi
 }
 clean() { local s=$1; s=${s//[[:cntrl:]]/?}; s=${s//|/?}; printf '%s' "$s"; }
+# Collect rows before rendering, so memory and all filesystems share widths.
+labels=(); uses=(); useds=(); totals=(); frees=(); notes=(); details=(); statuses=(); statuscolors=()
 usage_line() {
-    local label=$1 used=$2 total=$3 available=$4 pct=$5 note=${6:-} color=$GREEN filled i bar= rest
-    if (( pct >= CRIT_PERCENT )); then color=$RED; elif (( pct >= WARN_PERCENT )); then color=$YELLOW; fi
+    labels+=("$(clean "$1")"); uses+=("$5"); useds+=("$(human "$2")"); totals+=("$(human "$3")"); frees+=("$(human "$4")"); notes+=("${6:-}"); details+=("${7:-}"); statuses+=(""); statuscolors+=("")
+}
+status_row() { labels+=("$(clean "$1")"); uses+=(""); useds+=(""); totals+=(""); frees+=(""); notes+=(""); details+=(""); statuses+=("$2"); statuscolors+=("$3"); }
+usage_color() { color=$GREEN; if (( $1 >= CRIT_PERCENT )); then color=$RED; elif (( $1 >= WARN_PERCENT )); then color=$YELLOW; fi; }
+render_resources() {
+    local i label detail pct color bar filled j empty used total free note
+    local uw=4 tw=5 fw=4 gap=2 bw=0 need=0
+    for i in "${!labels[@]}"; do
+        (( ${#useds[i]} > uw )) && uw=${#useds[i]}
+        (( ${#totals[i]} > tw )) && tw=${#totals[i]}
+        (( ${#frees[i]} > fw )) && fw=${#frees[i]}
+    done
+    # Prefer the shared second column. Reduce spaces first, then optional bars.
+    (( second_col+4+uw+tw+fw+3*gap <= cols )) || gap=1
     if (( SHOW_BARS )); then
-        filled=$(( (pct*width+50)/100 )); (( filled > width )) && filled=$width
-        for ((i=0;i<filled;i++)); do bar+=$FULL; done
-        rest=; for ((i=filled;i<width;i++)); do rest+=$EMPTY; done
-        bar="$color$bar$RESET$DIM$rest$RESET "
+        bw=$((cols-second_col-4-uw-tw-fw-4*gap)); (( bw > BAR_WIDTH )) && bw=$BAR_WIDTH
+        (( bw >= 5 )) || bw=0
     fi
-    local values freeval
-    label=$(clean "$label")
-    values="$(human "$used") / $(human "$total")"
-    freeval="Free: $(human "$available")"
-    if (( ! stacked && ${#label} < label_width && ${#values} < value_width && ${#freeval} < free_width )); then
-        printf '%-*s%s%s%3d%%%s  %-*s%s\n' "$label_width" "$label" "$bar" "$color" "$pct" "$RESET" "$value_width" "$values" "$freeval"
-    else
-        # All values are retained, even for long mount paths or narrow terminals.
-        if (( ${#label}+width+7 <= cols )); then printf '%s  %s%s%3d%%%s\n' "$label" "$bar" "$color" "$pct" "$RESET"
-        else printf '%s\n  %s%s%3d%%%s\n' "$label" "$bar" "$color" "$pct" "$RESET"; fi
-        if (( ${#values}+${#freeval}+4 <= cols )); then printf '  %s  %s\n' "$values" "$freeval"
-        else printf '  %s\n  %s\n' "$values" "$freeval"; fi
-    fi
-    if [[ -n $note ]]; then printf '  %s\n' "$note"; fi
+    need=$((second_col+4+uw+tw+fw+3*gap+(bw>0?bw+gap:0)))
+    printf '\n'
+    if (( need <= cols && second_col >= 11 )); then
+        printf '%s%-*s%-4s' "$BLUE" "$second_col" Resources Use
+        (( bw )) && printf '%*s%-*s' "$gap" '' "$bw" Bar
+        printf '%*s%-*s%*s%-*s%*s%-*s%s\n' "$gap" '' "$uw" Used "$gap" '' "$tw" Total "$gap" '' "$fw" Free "$RESET"
+    else printf '%sResources%s\n' "$BLUE" "$RESET"; fi
+    for i in "${!labels[@]}"; do
+        (( i == memory_count && i > 0 )) && printf '\n'
+        label=${labels[i]}; detail=${details[i]}; note=${notes[i]}; pct=${uses[i]}; bar=; empty=
+        if [[ -n ${statuses[i]} ]]; then
+            if (( ${#label}+2 <= second_col && second_col+${#statuses[i]} <= cols )); then printf '%-*s%s%s%s\n' "$second_col" "$label" "${statuscolors[i]}" "${statuses[i]}" "$RESET"
+            else printf '%s\n  %s%s%s\n' "$label" "${statuscolors[i]}" "${statuses[i]}" "$RESET"; fi
+            continue
+        fi
+        usage_color "$pct"; used=${useds[i]}; total=${totals[i]}; free=${frees[i]}
+        if (( bw )); then
+            filled=$(( (pct*bw+50)/100 )); (( filled > bw )) && filled=$bw
+            for ((j=0;j<filled;j++)); do bar+=$FULL; done
+            for ((j=filled;j<bw;j++)); do empty+=$EMPTY; done
+        fi
+        if (( need <= cols && second_col >= 11 )); then
+            if [[ -n $detail && $((${#label}+1+${#detail}+2)) -le $second_col ]]; then
+                printf '%s %s%s%s%*s' "$label" "$DIM" "$detail" "$RESET" "$((second_col-${#label}-1-${#detail}))" ''; detail=
+            elif (( ${#label}+2 <= second_col )); then printf '%-*s' "$second_col" "$label"
+            else printf '%s\n%*s' "$label" "$second_col" ''; fi
+            printf '%s%4s%s' "$color" "$pct%" "$RESET"
+            (( bw )) && printf '%*s%s%s%s%s%s%s' "$gap" '' "$color" "$bar" "$RESET" "$DIM" "$empty" "$RESET"
+            printf '%*s%-*s%*s%-*s%*s%-*s\n' "$gap" '' "$uw" "$used" "$gap" '' "$tw" "$total" "$gap" '' "$fw" "$free"
+        else
+            printf '%s  %s%s%%%s\n' "$label" "$color" "$pct" "$RESET"
+            if (( ${#used}+${#total}+${#free}+12 <= cols )); then printf '  %s / %s  Free: %s\n' "$used" "$total" "$free"
+            else printf '  Used: %s\n  Total: %s\n  Free: %s\n' "$used" "$total" "$free"; fi
+        fi
+        [[ -z $detail ]] || printf '  %s%s%s\n' "$DIM" "$detail" "$RESET"
+        [[ -z $note ]] || printf '  %s\n' "$note"
+    done
 }
 warning() { local label=$1 pct=$2 what=$3; if (( pct >= CRIT_PERCENT )); then printf '%sCRITICAL: %s %s %s%%%s\n' "$RED" "$(clean "$label")" "$what" "$pct" "$RESET"; elif (( pct >= WARN_PERCENT )); then printf '%sWARNING: %s %s %s%%%s\n' "$YELLOW" "$(clean "$label")" "$what" "$pct" "$RESET"; fi; }
 
@@ -91,23 +115,11 @@ cores=$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo '?')
 model=$(awk -F: '/^model name[[:space:]]*:/ {m=$2; exit} /^Hardware[[:space:]]*:/ {h=$2} END {v=(m?m:h); sub(/^[[:space:]]+/,"",v); print v}' /proc/cpuinfo 2>/dev/null)
 if [[ -z $model ]]; then model=$(uname -m); fi
 version=$(cat "$BASE/VERSION" 2>/dev/null || echo unknown)
-printf '\n%sLinux MOTD v%s | %s%s\n' "$BLUE" "$(clean "$version")" "$(clean "$(hostname)")" "$RESET"
-if (( SHOW_PROJECT_URL )); then printf '%shttps://github.com/Maxima-Pridex/linux-motd%s\n' "$DIM" "$RESET"; fi
-line_rule
+title="Linux MOTD v$(clean "$version") | $(clean "$(hostname)")"
+url=https://github.com/Maxima-Pridex/linux-motd
 clock=; if (( SHOW_SYSTEM_TIME )); then clock="Time: $(date '+%Y-%m-%d %H:%M:%S %Z (%:z)')"; fi
 if (( SHOW_CPU_MODEL )); then cpu="CPU: $(clean "$model") ($cores logical CPUs)"; else cpu="CPU: $cores logical CPUs"; fi
-# Shift the shared second column right if all long CPU/time fields fit.
-if (( ${#cpu}+2 > second_col && ${#cpu}+2+${#clock} <= cols && ${#cpu}+2+32 <= cols )); then second_col=$((${#cpu}+2)); fi
-pair "OS: $(clean "$os")" "Kernel: $(uname -r)"
-pair "Uptime: ${days}d ${hours}h ${minutes}m" "$clock"
-pair "$cpu" "Load: $l1 / $l5 / $l15"
-if (( SHOW_IP )); then
-    section 'Network interfaces'
-    if command -v ip >/dev/null 2>&1; then
-        ip -o addr show scope global 2>/dev/null | awk '$2 !~ /^(docker[0-9]*|veth.*|br-[0-9a-f]+|cni[0-9]*|virbr[0-9]*)$/ {printf "  %-15s %s\n",$2,$4}'
-    else printf '  ip command unavailable\n'; fi
-fi
-section Memory
+osline="OS: $(clean "$os")"; kernel="Kernel: $(uname -r)"; uptime="Uptime: ${days}d ${hours}h ${minutes}m"; load="Load: $l1 / $l5 / $l15"
 read -r mt ma st sf < <(awk '/^MemTotal:/ {mt=$2} /^MemAvailable:/ {ma=$2} /^SwapTotal:/ {st=$2} /^SwapFree:/ {sf=$2} END {print mt+0,ma+0,st+0,sf+0}' /proc/meminfo)
 warns=()
 if (( mt > 0 )); then p=$(((mt-ma)*100/mt)); usage_line RAM "$(((mt-ma)*1024))" "$((mt*1024))" "$((ma*1024))" "$p"; (( p >= WARN_PERCENT )) && warns+=("RAM|$p|usage"); fi
@@ -128,46 +140,82 @@ if (( zt > st || zu > st-sf || zt-zu > sf || zu > zt )); then zt=0; zu=0; fi
 if (( st-zt > 0 )); then
     dt=$((st-zt)); du=$((st-sf-zu)); p=$((du*100/dt)); name=Swap; (( zt > 0 )) && name='Swap (other)'
     usage_line "$name" "$((du*1024))" "$((dt*1024))" "$(((dt-du)*1024))" "$p"; (( p >= WARN_PERCENT )) && warns+=("$name|$p|usage")
-elif (( st == 0 )); then printf 'Swap: Not configured\n'; fi
+elif (( st == 0 )); then status_row Swap 'Not configured' "$DIM"; fi
 if (( zt > 0 )); then
-    p=$((zu*100/zt)); usage_line ZRAM "$((zu*1024))" "$((zt*1024))" "$(((zt-zu)*1024))" "$p"; (( p >= WARN_PERCENT )) && warns+=("ZRAM|$p|usage")
+    p=$((zu*100/zt)); detail_parts=()
+    if (( ${#algorithms[@]} )); then detail_parts+=("$(printf '%s\n' "${algorithms[@]}" | sort -u | paste -sd/ -)"); fi
     if (( ! zstats && physical > 0 )); then
-        ratio=$(awk -v a="$orig" -v b="$physical" 'BEGIN{printf "%.1f:1",a/b}')
-        printf '  ZRAM: %s data in %s RAM (%s)\n' "$(human "$orig")" "$(human "$physical")" "$ratio"
+        ratio=$(awk -v a="$orig" -v b="$physical" 'BEGIN{printf "%.1f",a/b}')
+        detail_parts+=("Ratio: $ratio" "RAM: $(human "$physical")")
     fi
-    if (( ${#algorithms[@]} )); then printf '  Compression: %s\n' "$(printf '%s\n' "${algorithms[@]}" | sort -u | paste -sd, -)"; fi
+    detail=; for part in "${detail_parts[@]}"; do detail+="${detail:+, }$part"; done
+    [[ -z $detail ]] || detail="($detail)"
+    usage_line ZRAM "$((zu*1024))" "$((zt*1024))" "$(((zt-zu)*1024))" "$p" '' "$detail"; (( p >= WARN_PERCENT )) && warns+=("ZRAM|$p|usage")
 fi
-section Filesystems
+memory_count=${#labels[@]}
 read_mounts
 now=$(date +%s); shown=0
+for mode_order in local remote; do
 for i in "${!M_TARGET[@]}"; do
+    [[ ${M_MODE[i]} == "$mode_order" ]] || continue
     target=${M_TARGET[i]}; type=${M_TYPE[i]}; mode=${M_MODE[i]}; note=; p=0; inode=-1
-    label="$target ($type)"
+    display_type=$type
+    case $type in davfs|davfs2|fuse.davfs*) display_type=WebDAV;; cifs|smb3|smbfs) display_type=CIFS;; nfs|nfs4) display_type=${type^^};; esac
+    label="$target ($display_type)"
     if [[ $mode == remote ]]; then
         (( SHOW_NETWORK_FS )) || continue
         key=$(mount_key "$target"); sig=$(mount_sig "$target" "${M_SOURCE[i]}" "$type" "${M_ID[i]}")
         if ! read_cache "$CACHE_ROOT/cache/$key" "$sig"; then
-            printf '%s\n  %sPending collection / no cached data%s\n' "$(clean "$label")" "$YELLOW" "$RESET"; shown=1; continue
+            status_row "$label" "Pending collection" "$YELLOW"; shown=1; continue
         fi
         if (( C_OK == 0 )); then
             if [[ $C_STATUS == collecting ]] && (( now-C_ATTEMPT <= 25 )); then
-                printf '%s\n  %sPending collection%s\n' "$(clean "$label")" "$YELLOW" "$RESET"
+                status_row "$label" "Pending collection" "$YELLOW"
             else
-                printf '%s\n  %sUnavailable%s\n' "$(clean "$label")" "$RED" "$RESET"
+                status_row "$label" "Unavailable" "$RED"
             fi
             shown=1; continue
         fi
         age=$((now-C_OK)); (( age < 0 )) && age=0
-        if [[ $C_STATUS == error ]] || { [[ $C_STATUS == collecting ]] && (( now-C_ATTEMPT > 25 )); } || (( age > NETWORK_INTERVAL*2+30 )); then note=" ${YELLOW}[stale: $((age/60)) min]${RESET}"; else note=" [cached: $((age/60)) min]"; fi
+        if [[ $C_STATUS == error ]] || { [[ $C_STATUS == collecting ]] && (( now-C_ATTEMPT > 25 )); } || (( age > NETWORK_INTERVAL*2+30 )); then note=" ${YELLOW}[stale: $((age/60)) min]${RESET}"; else note=; fi
         total=$C_TOTAL; used=$C_USED; avail=$C_AVAIL; p=$C_PCT; inode=$C_INODE
     else
-        if ! stats=$(fs_stats "$target"); then printf '%s\n  %sUnavailable%s\n' "$(clean "$label")" "$RED" "$RESET"; shown=1; continue; fi
+        if ! stats=$(fs_stats "$target"); then status_row "$label" "Unavailable" "$RED"; shown=1; continue; fi
         read -r total used avail p inode <<< "$stats"
     fi
     usage_line "$label" "$used" "$total" "$avail" "$p" "$note"; shown=1
     if (( p >= WARN_PERCENT )); then warns+=("$(clean "$target")|$p|usage$([[ $mode == remote ]] && printf ' (cached)')"); fi
     if (( inode >= WARN_PERCENT )); then warns+=("$(clean "$target")|$inode|inode usage$([[ $mode == remote ]] && printf ' (cached)')"); fi
 done
+done
+# Shared column starts at a compact position that leaves space for resource values.
+right_need=34; for field in "$kernel" "$clock" "$load"; do (( ${#field} > right_need )) && right_need=${#field}; done
+# Resource sizes may be wider than the paired fields.
+uw=4; tw=5; fw=4
+for i in "${!labels[@]}"; do (( ${#useds[i]} > uw )) && uw=${#useds[i]}; (( ${#totals[i]} > tw )) && tw=${#totals[i]}; (( ${#frees[i]} > fw )) && fw=${#frees[i]}; done
+need=$((4+uw+tw+fw+6)); (( need > right_need )) && right_need=$need
+second_col=0
+for field in "$osline" "$uptime" "$cpu" "${labels[@]}" 'Last check: 0000-00-00 00:00'; do
+    n=$((${#field}+2)); (( n <= cols-right_need && n > second_col )) && second_col=$n
+done
+(( second_col >= 11 )) || second_col=$((cols/2))
+printf '\n%s%s%s' "$BLUE" "$title" "$RESET"
+if (( SHOW_PROJECT_URL )); then if (( ${#title}+2+${#url} <= cols )); then printf '  %s%s%s' "$DIM" "$url" "$RESET"; else printf '\n%s%s%s' "$DIM" "$url" "$RESET"; fi; fi
+printf '\n\n'
+pair "$osline" "$kernel"; pair "$uptime" "$clock"; pair "$cpu" "$load"
+if (( SHOW_IP )); then
+    network=Network:\ ; sep=; found=0
+    if command -v ip >/dev/null 2>&1; then
+        while IFS= read -r item; do
+            [[ -n $item ]] || continue; found=1
+            item=$(clean "$item")
+            if (( ${#network}+${#sep}+${#item} > cols && ${#network} > 9 )); then printf '%s\n' "$network"; network="         $item"; else network+="$sep$item"; fi; sep=', '
+        done < <(ip -o addr show scope global 2>/dev/null | awk '$2 !~ /^(docker[0-9]*|veth.*|br-[0-9a-f]+|cni[0-9]*|virbr[0-9]*)$/ {print $2, $4}')
+        (( found )) || network+='No global addresses'
+    else network+='ip command unavailable'; fi
+    printf '%s\n' "$network"
+fi
+render_resources
 (( shown )) || printf '  No supported filesystems found.\n'
 reboot=Unknown
 if (( SHOW_UPDATES )); then
@@ -178,7 +226,12 @@ if (( SHOW_UPDATES )); then
         for k in collected available security checked updated; do [[ ${!k} =~ ^([0-9]{1,12}|Unknown|N/A)$ ]] || printf -v "$k" Unknown; done
     fi
     fmt_date() { if [[ $1 =~ ^[0-9]+$ && $1 != 0 ]]; then date -d "@$1" '+%Y-%m-%d %H:%M' 2>/dev/null || echo Unknown; else printf '%s' "$1"; fi; }
-    pair "Available: $available" "Security: $security"
+    count_color() { case $1 in 0) printf '%s' "$GREEN";; Unknown|N/A) printf '%s' "$DIM";; *) printf '%s' "$2";; esac; }
+    ac=$(count_color "$available" "$YELLOW"); sc=$(count_color "$security" "$RED")
+    left="Available: $available"; right="Security: $security"
+    if (( ${#left}+2 <= second_col && second_col+${#right} <= cols )); then
+        printf 'Available: %s%s%s%*sSecurity: %s%s%s\n' "$ac" "$available" "$RESET" "$((second_col-${#left}))" '' "$sc" "$security" "$RESET"
+    else printf 'Available: %s%s%s\nSecurity: %s%s%s\n' "$ac" "$available" "$RESET" "$sc" "$security" "$RESET"; fi
     pair "Last check: $(fmt_date "$checked")" "Last update: $(fmt_date "$updated")"
     if [[ $collected =~ ^[0-9]+$ ]] && (( collected > 0 )); then
         if (( now-collected > UPDATE_CHECK_INTERVAL*2+60 )); then printf '%s  Cached data stale%s\n' "$YELLOW" "$RESET"; fi
@@ -199,5 +252,4 @@ if (( ${#warns[@]} || ${#alerts[@]} || ${#failed[@]} )); then
     for alert in "${alerts[@]}"; do printf '%sWARNING: %s%s\n' "$YELLOW" "$alert" "$RESET"; done
     for unit in "${failed[@]}"; do printf '%sFAILED: %s%s\n' "$RED" "$unit" "$RESET"; done
 fi
-line_rule
 printf '\n'
