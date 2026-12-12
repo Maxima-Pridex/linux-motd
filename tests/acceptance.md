@@ -26,7 +26,13 @@ session open throughout login tests.
    of blocked workers for the same target. Reconnect and verify recovery.
 7. Reboot. Verify no cached pre-reboot values, timer enabled, first automatic
    collection, and subsequent updates. Verify no network requirement for boot.
-8. Uninstall. Verify timer/profile removed, Ubuntu stock hook restored, config
+8. On BitrixVM, verify that an already commented `# ~/menu.sh` line and an
+   ordinary Linux installation cause no additional prompt. With the standard
+   active `#menu` / `~/menu.sh` block, test default refusal, explicit approval,
+   repeated installation, manual `/root/menu.sh`, and restoration on uninstall.
+   Verify unrelated edits to `/root/.bash_profile` survive and a modified marker
+   is not overwritten. Check owner, mode and SELinux context on the live VM.
+9. Uninstall. Verify timer/profile removed, Ubuntu stock hook restored, config
    retained, normal SSH and file transfers work. Reinstall if needed.
 
 Measure login summary runtime with `time /opt/linux-motd/linux-motd.sh`

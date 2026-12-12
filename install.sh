@@ -33,6 +33,97 @@ trusted_path() {
 }
 managed_or_absent() { [[ ! -e $1 && ! -L $1 ]] || { [[ -f $1 && ! -L $1 ]] && grep -Fxq "$MARKER" "$1"; }; }
 write_managed() { local dest=$1 temp; temp=$(mktemp "${dest}.XXXXXX"); cat > "$temp"; chmod 0644 "$temp"; mv -fT -- "$temp" "$dest"; }
+# BEGIN BitrixVM integration (also exercised against temporary test fixtures).
+BITRIX_PROFILE=/root/.bash_profile
+BITRIX_MENU=/root/menu.sh
+BITRIX_STATE=$STATE/bitrix-menu-original
+BITRIX_PREFIX='# linux-motd: disabled BitrixVM menu: '
+bitrix_safe_file() {
+    local owner mode links
+    [[ -f $1 && ! -L $1 ]] || return 1
+    read -r owner mode links < <(stat -c '%u %a %h' -- "$1") || return 1
+    [[ $owner == "$EUID" && $links == 1 ]] && (( (8#$mode & 0022) == 0 ))
+}
+# Recognize only the standard BitrixVM #menu block, not arbitrary shell code.
+bitrix_active_lines() {
+    awk 'prev ~ /^[[:blank:]]*#menu[[:blank:]]*$/ && $0 ~ /^[[:blank:]]*(~\/menu\.sh|\/root\/menu\.sh)[[:blank:]]*$/ {print NR} {prev=$0}' "$BITRIX_PROFILE"
+}
+bitrix_marked_lines() {
+    awk -v line="$1" 'prev ~ /^[[:blank:]]*#menu[[:blank:]]*$/ && $0 == line {print NR} {prev=$0}' "$BITRIX_PROFILE"
+}
+bitrix_hash() { sha256sum -- "$1" | cut -d ' ' -f 1; }
+# Replace exactly one line, keep the rest byte-for-byte, preserve metadata
+# (including SELinux context), validate the shell syntax, and check for edits.
+bitrix_replace_line() {
+    local number=$1 action=$2 expected=$3 tmp
+    bitrix_safe_file "$BITRIX_PROFILE" || return 1
+    [[ $(bitrix_hash "$BITRIX_PROFILE") == "$expected" ]] || return 1
+    tmp=$(mktemp "${BITRIX_PROFILE}.linux-motd.XXXXXX") || return 1
+    if ! cp -a -- "$BITRIX_PROFILE" "$tmp"; then rm -f -- "$tmp"; return 1; fi
+    case $action in
+        disable) sed "${number}s/^/$BITRIX_PREFIX/" "$BITRIX_PROFILE" > "$tmp" || { rm -f -- "$tmp"; return 1; };;
+        restore) sed "${number}s/^$BITRIX_PREFIX//" "$BITRIX_PROFILE" > "$tmp" || { rm -f -- "$tmp"; return 1; };;
+        *) rm -f -- "$tmp"; return 1;;
+    esac
+    if ! bash -n "$tmp" || ! bitrix_safe_file "$BITRIX_PROFILE" || [[ $(bitrix_hash "$BITRIX_PROFILE") != "$expected" ]] || ! mv -fT -- "$tmp" "$BITRIX_PROFILE"; then
+        rm -f -- "$tmp"; return 1
+    fi
+}
+bitrix_disable_offer() {
+    local number original answer expected saved
+    [[ -f $BITRIX_MENU && -f $BITRIX_PROFILE ]] || return 0
+    if ! bitrix_safe_file "$BITRIX_PROFILE"; then
+        echo 'WARNING: Unsafe BitrixVM login profile; menu left unchanged.' >&2; return 0
+    fi
+    expected=$(bitrix_hash "$BITRIX_PROFILE") || return 1
+    number=$(bitrix_active_lines) || return 1
+    [[ -n $number ]] || return 0
+    if [[ ! $number =~ ^[0-9]+$ ]]; then
+        echo 'WARNING: Multiple BitrixVM menu calls; profile left unchanged.' >&2; return 0
+    fi
+    if [[ -e $BITRIX_STATE || -L $BITRIX_STATE ]]; then
+        echo 'WARNING: A saved BitrixVM menu change already exists; active menu left unchanged.' >&2; return 0
+    fi
+    original=$(sed -n "${number}p" "$BITRIX_PROFILE") || return 1
+    printf '\nBitrixVM automatic login menu detected.\n'
+    read -r -p 'Disable BitrixVM automatic menu startup? [y/N]: ' answer || answer=
+    [[ $answer =~ ^([yY]|[yY][eE][sS])$ ]] || { echo 'BitrixVM menu left unchanged.'; return 0; }
+    # Save the original line before modifying the profile. A failed/interrupted
+    # change cannot cause restoration of an unrelated line.
+    saved=$(mktemp "$STATE/.bitrix-menu.XXXXXX") || return 1
+    if ! printf '%s\n' "$original" > "$saved" || ! mv -nT -- "$saved" "$BITRIX_STATE" || [[ -e $saved ]]; then
+        rm -f -- "$saved"; echo 'WARNING: Could not save menu state; profile left unchanged.' >&2; return 0
+    fi
+    if bitrix_replace_line "$number" disable "$expected"; then
+        echo 'BitrixVM automatic menu disabled. Manual run: /root/menu.sh'
+    else
+        rm -f -- "$BITRIX_STATE"
+        echo 'WARNING: Could not safely disable BitrixVM menu; profile left unchanged.' >&2
+    fi
+}
+bitrix_restore() {
+    local original number expected
+    [[ -e $BITRIX_STATE || -L $BITRIX_STATE ]] || return 0
+    if ! bitrix_safe_file "$BITRIX_STATE"; then
+        echo 'WARNING: Unsafe saved BitrixVM menu state; profile left unchanged.' >&2; return 0
+    fi
+    IFS= read -r original < "$BITRIX_STATE" || return 1
+    if [[ ! $original =~ ^[[:blank:]]*(~/menu\.sh|/root/menu\.sh)[[:blank:]]*$ ]] || ! bitrix_safe_file "$BITRIX_PROFILE"; then
+        echo "WARNING: Cannot safely restore BitrixVM menu; saved state retained: $BITRIX_STATE" >&2; return 0
+    fi
+    expected=$(bitrix_hash "$BITRIX_PROFILE") || return 1
+    number=$(bitrix_marked_lines "$BITRIX_PREFIX$original") || return 1
+    if [[ ! $number =~ ^[0-9]+$ ]] || [[ -n $(bitrix_active_lines) ]]; then
+        echo "WARNING: BitrixVM menu block changed manually; profile left unchanged. Saved state: $BITRIX_STATE" >&2; return 0
+    fi
+    if bitrix_replace_line "$number" restore "$expected"; then
+        rm -f -- "$BITRIX_STATE"
+        echo 'BitrixVM automatic menu restored.'
+    else
+        echo "WARNING: Could not safely restore BitrixVM menu; saved state retained: $BITRIX_STATE" >&2
+    fi
+}
+# END BitrixVM integration
 if [[ -e $STATE || -L $STATE ]]; then trusted_path "$STATE" || { echo "Unsafe installer state directory." >&2; exit 1; }; fi
 if [[ -f $STATE/install-path && ! -L $STATE/install-path ]]; then
     IFS= read -r DEST < "$STATE/install-path"
@@ -59,6 +150,7 @@ if [[ ${1:-} != --uninstall && ( -e /etc/system-info/install-path || -e /etc/pro
 fi
 if [[ ${1:-} == --uninstall ]]; then
     [[ -n $DEST ]] || { echo 'Not installed.'; exit 0; }
+    bitrix_restore
     systemctl disable --now linux-motd.timer || true
     systemctl stop --no-block linux-motd.service 'linux-motd-fs-*.service' || true
     rm -f -- "$PROFILE" "$SERVICE" "$TIMER"
@@ -238,4 +330,5 @@ systemctl daemon-reload
 systemctl enable --now linux-motd.timer
 systemctl restart linux-motd.timer
 systemctl start --no-block linux-motd.service
+bitrix_disable_offer
 printf '\nInstalled: %s\nManual run: %s/linux-motd.sh\nUpdate: sudo bash %s/install.sh\nLocal reconfigure: sudo bash %s/install.sh --local\nUninstall: sudo bash %s/install.sh --uninstall\n' "$DEST" "$DEST" "$DEST" "$DEST" "$DEST"

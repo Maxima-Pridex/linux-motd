@@ -5,7 +5,7 @@
 Lightweight Linux resource summary for interactive SSH administrator logins.
 No external APIs at login, extra packages, or permanently running collector process.
 
-**Version 0.1.3 — preview with `/opt/linux-motd` as the default installation directory.** Targets Ubuntu 22.04+, CentOS Stream 9,
+**Version 0.1.4 — preview with optional BitrixVM login menu integration.** Targets Ubuntu 22.04+, CentOS Stream 9,
 Debian 12+, Rocky Linux 9 and AlmaLinux 9 with Bash and systemd. Tested in a
 Debian container and with simulated mounts/installer; live SSH/systemd and
 network filesystem failure tests on target servers are still required.
@@ -61,6 +61,8 @@ install packages. The destination and its ancestors must be root-owned and not
 writable by group/others. Paths may contain ASCII letters, numbers, spaces,
 periods, underscores, hyphens and slashes. Use a separate directory accessible to the intended
 administrator accounts (e.g. not under `/root` for non-root administrators).
+On BitrixVM with an active standard login menu, an additional optional prompt
+is shown (see below).
 
 Manual run, using the default location:
 
@@ -97,6 +99,23 @@ restores the original Ubuntu landscape summary where applicable, and retains
 `config.conf`. It does not remove other files or the installation directory.
 If a package upgrade recreated a conflicting landscape symlink, the installer
 warns and preserves the saved symlink instead of overwriting an unrelated file.
+
+### BitrixVM login menu
+
+If `/root/menu.sh` exists and `/root/.bash_profile` contains the standard
+`#menu` block followed by an active `~/menu.sh` or `/root/menu.sh` line,
+the installer offers to disable its automatic startup. Default: No.
+Already commented menu calls and ordinary Linux hosts require no extra input.
+The script itself remains available for manual use (`/root/menu.sh`).
+
+Only the recognized line is commented, with a linux-motd marker. The original
+line is saved in `/etc/linux-motd/bitrix-menu-original`. On uninstall it is
+restored only if the marked block still matches and no other recognized active
+menu call exists. Unrelated profile edits are preserved; unsafe or ambiguous
+profiles are not modified. If restoration is unsafe or the block was edited,
+a warning is printed and the saved state is retained for manual review.
+To reconsider a previously declined prompt, run the installed installer with
+`--local`. Other third-party login menus are not modified.
 
 ## Operation
 

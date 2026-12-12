@@ -43,3 +43,4 @@ LC_ALL=C ./linux-motd.sh > "$tmp/output"
 grep -q 'System information - ' "$tmp/output"; grep -q '^RAM' "$tmp/output"
 [[ -z $(./linux-motd.sh --login) ]]
 printf 'PASS: syntax, config, mount filtering, remote classification, cache validation, filesystem stats, manual output, noninteractive login guard.\n'
+bash tests/bitrix-menu-test.sh
