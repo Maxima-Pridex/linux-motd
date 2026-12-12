@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.1
+- Remove the title separator and keep the full project URL inline when it fits.
+- Share a dynamically sized second column across system, resource and update rows; include full CPU, ZRAM and mount labels when space permits.
+- Show online physical CPU topology as `20C / 28T`, prefix multiple sockets, and report guest vCPUs without guessing physical topology.
+- Preserve settings, collectors and installer behavior.
+
 ## 1.0.0
 - Compact shared-column resource table, optional bars disabled by default.
 - Inline project URL, compact network addresses, no separator rules.

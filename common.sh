@@ -35,6 +35,49 @@ load_config() {
     return 0
 }
 
+# Report guest vCPUs rather than claiming physical guest topology. On bare metal
+# count distinct online (socket, core) pairs, not sockets * cores per socket.
+# Missing, inconsistent or inaccessible topology is not guessed.
+cpu_topology() {
+    local count=$1 virt= data= sockets= cores= threads= extra=
+    CPU_SOCKETS=1
+    CPU_TOPOLOGY="$count logical CPUs"
+    [[ $count =~ ^[1-9][0-9]*$ ]] || { CPU_TOPOLOGY='Unknown'; return 0; }
+    command -v systemd-detect-virt >/dev/null 2>&1 || return 0
+    if systemd-detect-virt --container --quiet 2>/dev/null; then return 0; fi
+    if systemd-detect-virt --vm --quiet 2>/dev/null; then
+        CPU_TOPOLOGY="$count vCPU"; return 0
+    fi
+    virt=$(systemd-detect-virt 2>/dev/null) || :
+    [[ $virt == none ]] || return 0
+    command -v lscpu >/dev/null 2>&1 || return 0
+    data=$(LC_ALL=C lscpu -b -p=CPU,SOCKET,CORE 2>/dev/null) || return 0
+    read -r sockets cores threads extra < <(awk -F, '
+        /^#/ || /^[[:space:]]*$/ {next}
+        NF != 3 || $1 !~ /^[0-9]+$/ || $2 !~ /^[0-9]+$/ || $3 !~ /^[0-9]+$/ {bad=1; next}
+        seen[$1]++ {bad=1; next}
+        {s[$2]=1; c[$2 SUBSEP $3]=1; t++}
+        END {if (!bad && t) {for (i in s) ns++; for (i in c) nc++; print ns,nc,t}}
+    ' <<< "$data") || return 0
+    [[ $sockets =~ ^[1-9][0-9]*$ && $cores =~ ^[1-9][0-9]*$ && $threads == "$count" && -z $extra ]] || return 0
+    (( sockets <= cores && cores <= threads )) || return 0
+    CPU_SOCKETS=$sockets
+    CPU_TOPOLOGY="${cores}C / ${threads}T"
+}
+
+# Zero-based start of the common second column. Only consider labels that fit
+# together with the required right-hand content; longer labels wrap individually.
+layout_column() {
+    local width=$1 right=$2 field n best=0
+    shift 2
+    for field in "$@"; do
+        n=$((${#field}+2))
+        if (( n <= width-right && n > best )); then best=$n; fi
+    done
+    if (( best < 11 )); then best=$((width/2)); fi
+    printf '%s' "$best"
+}
+
 # /proc mountinfo is kernel data: reading it never stats mounted filesystems.
 # Parse before any stat; even local mounts below a remote/autofs mount are deferred.
 read_mounts() {

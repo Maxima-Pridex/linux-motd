@@ -18,6 +18,10 @@ session open throughout login tests.
    Check other Ubuntu MOTD messages remain and stock sysinfo does not duplicate.
 4. Compare local disk values with `df -B1`, RAM with `free -b`, and IPs with
    `ip -o addr`. Verify color thresholds, ASCII/UTF-8 and narrow terminal.
+   Verify the full URL fits on the title line when possible, shared second column,
+   inline CPU/Load, ZRAM details and long mount paths on wider terminals, and
+   graceful wrapping on narrower terminals. Check CPU topology on bare metal
+   and vCPU reporting inside a VM. Upgrade v1.0.0 to v1.0.1 with custom settings.
 5. Mount WebDAV, CIFS and NFS test shares. Verify cache appears, disappears from
    display on unmount, and is recreated after remount. Test paths with spaces.
 6. In a disposable environment, interrupt one remote filesystem while leaving

@@ -5,33 +5,38 @@
 Lightweight Linux resource summary for interactive SSH administrator logins.
 No external APIs at login, extra packages, or permanently running collector process.
 
-**Version 1.0.0 — compact adaptive layout, ZRAM and cached package information.** Targets Ubuntu 22.04+, CentOS Stream 9,
+**Version 1.0.1 — compact adaptive layout, ZRAM and cached package information.** Targets Ubuntu 22.04+, CentOS Stream 9,
 Debian 12+, Rocky Linux 9 and AlmaLinux 9 with Bash and systemd. Tested in a
 Debian container and with simulated mounts/installer; live SSH/systemd and
 network filesystem failure tests on target servers are still required.
 
 ```text
-Linux MOTD v1.0.0 | portal  https://github.com/Maxima-Pridex/linux-motd
+Linux MOTD v1.0.1  portal  https://github.com/Maxima-Pridex/linux-motd
 
-OS: CentOS Stream 9                     Kernel: 5.14.0
-Uptime: 12d 4h 15m                      Time: 2026-12-12 13:15:00 MSK
-CPU: Intel Xeon (8 logical CPUs)        Load: 0.24 / 0.31 / 0.28
+OS: CentOS Stream 9                       Kernel: 5.14.0
+Uptime: 12d 4h 15m                        Time: 2026-12-12 13:15:00 MSK
+CPU: Intel Xeon (4C / 8T)                 Load: 0.24 / 0.31 / 0.28
 Network: eth0 10.0.10.50/24
 
-Resources                               Use   Used     Total    Free
-RAM                                      38%  6.1 GiB  16 GiB   9.9 GiB
-Swap                                      3%  100 MiB  4 GiB    3.9 GiB
-ZRAM (lzo-rle, Ratio: 3.0, RAM: 2 GiB)    75%  6 GiB    8 GiB    2 GiB
+Resources                                 Use   Used     Total    Free
+RAM                                       38%   6.1 GiB  16 GiB   9.9 GiB
+Swap                                      3%    100 MiB  4 GiB    3.9 GiB
+ZRAM (lzo-rle, Ratio: 3.0, RAM: 2 GiB)    75%   6 GiB    8 GiB    2 GiB
 
-/ (xfs)                                  43%  43 GiB   100 GiB  57 GiB
-/cloud (WebDAV)                          65%  146 GiB  225 GiB  79 GiB
+/ (xfs)                                   43%   43 GiB   100 GiB  57 GiB
+/cloud (WebDAV)                           65%   146 GiB  225 GiB  79 GiB
 
 System updates
-Available: 12                           Security: N/A
-Last check: Unknown                     Last update: 2026-12-08 21:45
+Available: 12                             Security: N/A
+Last check: Unknown                       Last update: 2026-12-08 21:45
 ```
 
 Illustrative data; actual layout depends on terminal width and mount names.
+System, resource and update rows share a dynamically sized second column. Long
+CPU, ZRAM and mount labels stay inline where possible and wrap when needed.
+CPU topology is shown as online cores/threads (e.g. `20C / 28T`) on detected
+bare metal, with a socket-count prefix for multiple sockets; guests show vCPUs.
+Containers or unavailable/inconsistent topology fall back to logical CPU count.
 Colors are used only on a terminal; `NO_COLOR` disables them. Non-UTF-8 locales
 use ASCII bars if enabled. Warning and critical thresholds default to 80% and 90%.
 

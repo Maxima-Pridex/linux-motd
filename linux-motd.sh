@@ -93,11 +93,13 @@ render_resources() {
                 printf '%s %s%s%s%*s' "$label" "$DIM" "$detail" "$RESET" "$((second_col-${#label}-1-${#detail}))" ''; detail=
             elif (( ${#label}+2 <= second_col )); then printf '%-*s' "$second_col" "$label"
             else printf '%s\n%*s' "$label" "$second_col" ''; fi
-            printf '%s%4s%s' "$color" "$pct%" "$RESET"
+            printf '%s%-4s%s' "$color" "$pct%" "$RESET"
             (( bw )) && printf '%*s%s%s%s%s%s%s' "$gap" '' "$color" "$bar" "$RESET" "$DIM" "$empty" "$RESET"
             printf '%*s%-*s%*s%-*s%*s%-*s\n' "$gap" '' "$uw" "$used" "$gap" '' "$tw" "$total" "$gap" '' "$fw" "$free"
         else
-            printf '%s  %s%s%%%s\n' "$label" "$color" "$pct" "$RESET"
+            if (( ${#label}+2+${#pct}+1 <= cols )); then
+                printf '%s  %s%s%%%s\n' "$label" "$color" "$pct" "$RESET"
+            else printf '%s\n  %s%s%%%s\n' "$label" "$color" "$pct" "$RESET"; fi
             if (( ${#used}+${#total}+${#free}+12 <= cols )); then printf '  %s / %s  Free: %s\n' "$used" "$total" "$free"
             else printf '  Used: %s\n  Total: %s\n  Free: %s\n' "$used" "$total" "$free"; fi
         fi
@@ -115,10 +117,14 @@ cores=$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo '?')
 model=$(awk -F: '/^model name[[:space:]]*:/ {m=$2; exit} /^Hardware[[:space:]]*:/ {h=$2} END {v=(m?m:h); sub(/^[[:space:]]+/,"",v); print v}' /proc/cpuinfo 2>/dev/null)
 if [[ -z $model ]]; then model=$(uname -m); fi
 version=$(cat "$BASE/VERSION" 2>/dev/null || echo unknown)
-title="Linux MOTD v$(clean "$version") | $(clean "$(hostname)")"
+title="Linux MOTD v$(clean "$version")  $(clean "$(hostname)")"
 url=https://github.com/Maxima-Pridex/linux-motd
 clock=; if (( SHOW_SYSTEM_TIME )); then clock="Time: $(date '+%Y-%m-%d %H:%M:%S %Z (%:z)')"; fi
-if (( SHOW_CPU_MODEL )); then cpu="CPU: $(clean "$model") ($cores logical CPUs)"; else cpu="CPU: $cores logical CPUs"; fi
+cpu_topology "$cores"
+if (( SHOW_CPU_MODEL )); then
+    prefix=; (( CPU_SOCKETS > 1 )) && prefix="${CPU_SOCKETS}x "
+    cpu="CPU: $prefix$(clean "$model") ($CPU_TOPOLOGY)"
+else cpu="CPU: $CPU_TOPOLOGY"; fi
 osline="OS: $(clean "$os")"; kernel="Kernel: $(uname -r)"; uptime="Uptime: ${days}d ${hours}h ${minutes}m"; load="Load: $l1 / $l5 / $l15"
 read -r mt ma st sf < <(awk '/^MemTotal:/ {mt=$2} /^MemAvailable:/ {ma=$2} /^SwapTotal:/ {st=$2} /^SwapFree:/ {sf=$2} END {print mt+0,ma+0,st+0,sf+0}' /proc/meminfo)
 warns=()
@@ -188,17 +194,35 @@ for i in "${!M_TARGET[@]}"; do
     if (( inode >= WARN_PERCENT )); then warns+=("$(clean "$target")|$inode|inode usage$([[ $mode == remote ]] && printf ' (cached)')"); fi
 done
 done
-# Shared column starts at a compact position that leaves space for resource values.
-right_need=34; for field in "$kernel" "$clock" "$load"; do (( ${#field} > right_need )) && right_need=${#field}; done
-# Resource sizes may be wider than the paired fields.
-uw=4; tw=5; fw=4
-for i in "${!labels[@]}"; do (( ${#useds[i]} > uw )) && uw=${#useds[i]}; (( ${#totals[i]} > tw )) && tw=${#totals[i]}; (( ${#frees[i]} > fw )) && fw=${#frees[i]}; done
-need=$((4+uw+tw+fw+6)); (( need > right_need )) && right_need=$need
-second_col=0
-for field in "$osline" "$uptime" "$cpu" "${labels[@]}" 'Last check: 0000-00-00 00:00'; do
-    n=$((${#field}+2)); (( n <= cols-right_need && n > second_col )) && second_col=$n
+# Fit the largest useful left label, including full ZRAM descriptions, while
+# reserving the actual right fields and the minimum resource-table spacing.
+right_need=0
+for field in "$kernel" "$clock" "$load"; do
+    (( ${#field} > right_need )) && right_need=${#field}
 done
-(( second_col >= 11 )) || second_col=$((cols/2))
+update_labels=()
+if (( SHOW_UPDATES )); then
+    # Bound the formatted dates and validated 12-digit update counts.
+    for field in 'Last update: 0000-00-00 00:00' 'Security: 000000000000'; do
+        (( ${#field} > right_need )) && right_need=${#field}
+    done
+    update_labels=('Last check: 0000-00-00 00:00' 'Available: 000000000000')
+fi
+uw=4; tw=5; fw=4
+for i in "${!labels[@]}"; do
+    (( ${#useds[i]} > uw )) && uw=${#useds[i]}
+    (( ${#totals[i]} > tw )) && tw=${#totals[i]}
+    (( ${#frees[i]} > fw )) && fw=${#frees[i]}
+    (( ${#statuses[i]} > right_need )) && right_need=${#statuses[i]}
+done
+need=$((4+uw+tw+fw+3)); (( need > right_need )) && right_need=$need
+# Keep room for the minimum visible bar when explicitly enabled and feasible.
+if (( SHOW_BARS && cols >= 11+need+6 && need+6 > right_need )); then right_need=$((need+6)); fi
+layout_labels=()
+for i in "${!labels[@]}"; do
+    [[ -z ${details[i]} ]] || layout_labels+=("${labels[i]} ${details[i]}")
+done
+second_col=$(layout_column "$cols" "$right_need" Resources "$osline" "$uptime" "$cpu" "${labels[@]}" "${layout_labels[@]}" "${update_labels[@]}")
 printf '\n%s%s%s' "$BLUE" "$title" "$RESET"
 if (( SHOW_PROJECT_URL )); then if (( ${#title}+2+${#url} <= cols )); then printf '  %s%s%s' "$DIM" "$url" "$RESET"; else printf '\n%s%s%s' "$DIM" "$url" "$RESET"; fi; fi
 printf '\n\n'
