@@ -5,32 +5,37 @@
 Lightweight Linux resource summary for interactive SSH administrator logins.
 No external APIs at login, extra packages, or permanently running collector process.
 
-**Version 0.1.4 — preview with optional BitrixVM login menu integration.** Targets Ubuntu 22.04+, CentOS Stream 9,
+**Version 0.1.5 — preview with adaptive layout, ZRAM and cached package information.** Targets Ubuntu 22.04+, CentOS Stream 9,
 Debian 12+, Rocky Linux 9 and AlmaLinux 9 with Bash and systemd. Tested in a
 Debian container and with simulated mounts/installer; live SSH/systemd and
 network filesystem failure tests on target servers are still required.
 
 ```text
-System information — portal
-OS:      CentOS Stream 9
-Kernel:  5.14.0
-Uptime:  12d 4h 15m
-CPU:     Intel Xeon (8 logical CPUs)
-Load:    0.24 / 0.31 / 0.28
-
-RAM             ████████░░░░░░░░░░░░  38%  6.1 GiB / 16 GiB  (free 9.9 GiB)
-Swap            █░░░░░░░░░░░░░░░░░░░   3%  0.1 GiB / 4 GiB  (free 3.9 GiB)
-
-Filesystems
-/ (xfs)         █████████░░░░░░░░░░░  43%  43 GiB / 100 GiB  (free 57 GiB)
-/data (xfs)     █████████████████░░░  87%  435 GiB / 500 GiB  (free 65 GiB)
-/cloud (fuse)
-  █████████████░░░░░░░  65%  146 GiB / 225 GiB  (free 79 GiB) [cached: 2 min]
+Linux MOTD v0.1.5 | portal
+https://github.com/Maxima-Pridex/linux-motd
+----------------------------------------------------------------------------------------------------
+OS: CentOS Stream 9                               Kernel: 5.14.0
+Uptime: 12d 4h 15m                                Time: 2026-12-12 13:15:00 MSK (+03:00)
+CPU: Intel Xeon (8 logical CPUs)                  Load: 0.24 / 0.31 / 0.28
 
 Network interfaces
   eth0            10.0.10.50/24
 
+Memory
+RAM               ████████░░░░░░░░░░░░  38%  6.1 GiB / 16 GiB        Free: 9.9 GiB
+Swap              █░░░░░░░░░░░░░░░░░░░   3%  0.1 GiB / 4 GiB         Free: 3.9 GiB
+
+Filesystems
+/ (xfs)           █████████░░░░░░░░░░░  43%  43 GiB / 100 GiB        Free: 57 GiB
+/data (xfs)       █████████████████░░░  87%  435 GiB / 500 GiB       Free: 65 GiB
+
+System updates
+Available: 12                                     Security: N/A
+Last check: Unknown                               Last update: 2026-12-08 21:45
+
+System alerts
 WARNING: /data usage 87%
+----------------------------------------------------------------------------------------------------
 ```
 
 Illustrative data; actual layout depends on terminal width and mount names.
@@ -87,14 +92,14 @@ login or periodic filesystem collection. The source defaults to
 run `sudo env LINUX_MOTD_REPOSITORY=owner/name bash install.sh`. The chosen
 repository is saved in `/etc/linux-motd/repository`.
 
-For offline installation or to reapply local settings, run `install.sh --local`
-from a complete source tree or the installed directory. To uninstall:
+For offline installation, run `install.sh` from a complete extracted source tree outside the installed directory. To edit, validate and apply settings, or uninstall:
 
 ```sh
-sudo bash /opt/linux-motd/install.sh --uninstall
+sudo bash /opt/linux-motd/config.sh
+sudo bash /opt/linux-motd/uninstall.sh
 ```
 
-Uninstall disables the timer, removes the managed units and profile hook,
+Uninstall asks for confirmation, disables the timers, removes the managed units and profile hook,
 restores the original Ubuntu landscape summary where applicable, and retains
 `config.conf`. It does not remove other files or the installation directory.
 If a package upgrade recreated a conflicting landscape symlink, the installer
@@ -114,8 +119,7 @@ restored only if the marked block still matches and no other recognized active
 menu call exists. Unrelated profile edits are preserved; unsafe or ambiguous
 profiles are not modified. If restoration is unsafe or the block was edited,
 a warning is printed and the saved state is retained for manual review.
-To reconsider a previously declined prompt, run the installed installer with
-`--local`. Other third-party login menus are not modified.
+Other third-party login menus are not modified.
 
 ## Operation
 
@@ -124,9 +128,9 @@ To reconsider a previously declined prompt, run the installed installer with
   Manual execution is allowed for other users. No PAM or SSH configuration is
   modified. Other shells (e.g. fish) are not supported for automatic output.
 - Ubuntu's standard `50-landscape-sysinfo` hook is disabled system-wide while
-  installed; other MOTD messages are left unchanged. This means non-admins no
+  installed; other MOTD messages are left unchanged except for the known Ubuntu update and reboot notices when their corresponding linux-motd features are enabled. This means non-admins no
   longer see that particular stock summary. Package upgrades may restore the
-  original hook; rerun the installed installer with `--local` if duplicate output appears.
+  original hook; a subsequent installation from a complete source tree reapplies integration.
 - CPU, memory, uptime, load, global non-container IPs, local filesystem stats
   and Ubuntu reboot-required marker are obtained at invocation. Inode usage is
   shown as a warning when a threshold is reached. Filesystem usage is calculated
@@ -153,17 +157,44 @@ To reconsider a previously declined prompt, run the installed installer with
 
 ## Configuration
 
-Edit `config.conf` in the installation directory. `0` and `1` toggle features.
+Run `sudo bash /opt/linux-motd/config.sh` to edit `config.conf` in the installation directory, validate the edited copy and apply settings. `0` and `1` toggle features.
 Defaults: warning 80%, critical 90%, 20-character bars, network interval 300s,
 colors, bars, IP, CPU model and network filesystems enabled. `ADMIN_GROUPS` is a
-space-separated list of group names without spaces. Rerun the installer after
-changing `NETWORK_INTERVAL` with `--local` to regenerate the systemd timer. `SHOW_NETWORK_FS=0`
+space-separated list of group names without spaces. The configuration editor reapplies timers when interval or integration settings change. `SHOW_NETWORK_FS=0`
 causes the dispatcher to exit without collecting.
+
+### Package information and ZRAM
+
+The separate `linux-motd-updates.timer` inspects existing package metadata every
+3600 seconds by default. It runs in a private network namespace, does not refresh
+repositories or install packages, and writes `/run/linux-motd/updates.cache`.
+Ubuntu uses `apt-check` where available (APT list fallback without security
+classification); DNF uses cache-only queries. CentOS Stream security counts
+are N/A. Other DNF distributions may provide security advisory counts if their
+repositories support them. Last check uses the APT successful-refresh stamp
+when present; DNF has no portable equivalent and reports Unknown. Last update
+uses completed upgrade transactions from available APT logs or DNF history.
+Cache-only results may be stale even after collection. APT metadata older than
+two days is flagged where the stamp is available. Missing or unsupported
+information is not represented as a verified zero. No package is installed by
+linux-motd. Ubuntu reboot marker is checked directly; DNF reboot advice depends
+on the installed needs-restarting plugin and cached collector result.
+
+Active ZRAM swap is separated from other swap using `/proc/swaps`; physical
+RAM allocated to ZRAM and compression details are read from sysfs when available.
+ZRAM physical usage is already part of RAM usage, not additional RAM.
+
+New settings: `SHOW_SYSTEM_TIME`, `SHOW_UPDATES`, `SHOW_FAILED_SERVICES`,
+`SHOW_REBOOT_REQUIRED`, `SHOW_PROJECT_URL`, `SHOW_ZRAM` (all default 1), and
+`UPDATE_CHECK_INTERVAL=3600`. Missing new settings are added on upgrade without
+replacing existing values. `config.sh` uses VISUAL or EDITOR as an executable
+name, falling back to nano or vi. Invalid edits are rejected.
 
 ## Diagnostics and limitations
 
 ```sh
-systemctl status linux-motd.timer
+systemctl status linux-motd.timer linux-motd-updates.timer
+journalctl -u linux-motd-updates.service -n 50 --no-pager
 systemctl list-timers linux-motd.timer
 journalctl -u linux-motd.service -n 50 --no-pager
 systemctl list-units 'linux-motd-fs-*'

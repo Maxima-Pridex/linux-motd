@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
-for f in common.sh linux-motd.sh collect-network-fs.sh install.sh; do bash -n "$f"; done
+for f in *.sh; do bash -n "$f"; done
 grep -Fxq 'DEFAULT=/opt/linux-motd' install.sh
 source ./common.sh
+validate_config ./config.conf
 load_config ./config.conf
 [[ $NETWORK_INTERVAL == 300 && $ADMIN_GROUPS == 'sudo wheel' ]]
 tmp=$(mktemp -d); trap 'rm -rf -- "$tmp"' EXIT
@@ -40,7 +41,18 @@ printf '%s 0 101 ok 0 0 0 999 -1\n' "$sig" > "$tmp/cache"
 read -r total used avail pct inode < <(fs_stats /)
 (( total > 0 && used >= 0 && avail >= 0 && pct <= 100 ))
 LC_ALL=C ./linux-motd.sh > "$tmp/output"
-grep -q 'System information - ' "$tmp/output"; grep -q '^RAM' "$tmp/output"
+grep -q 'Linux MOTD v0.1.5' "$tmp/output"; grep -q '^RAM' "$tmp/output"
 [[ -z $(./linux-motd.sh --login) ]]
+for columns in 40 80 100 120; do
+    COLUMNS=$columns LC_ALL=C bash ./linux-motd.sh > "$tmp/output"
+    grep -q '^Free:' "$tmp/output" || grep -q 'Free:' "$tmp/output"
+    grep -q 'System updates' "$tmp/output"
+    grep -q 'Network interfaces' "$tmp/output"
+    awk -v width="$columns" 'length($0)>width {if ($0 !~ /^(CPU:|https:)/) exit 1}' "$tmp/output"
+done
+printf 'WARN_PERCENT=99\nCRIT_PERCENT=90\n' > "$tmp/invalid"
+if validate_config "$tmp/invalid" 2>/dev/null; then exit 1; fi
+printf 'SHOW_UPDATES=2\n' > "$tmp/invalid"
+if validate_config "$tmp/invalid" 2>/dev/null; then exit 1; fi
 printf 'PASS: syntax, config, mount filtering, remote classification, cache validation, filesystem stats, manual output, noninteractive login guard.\n'
 bash tests/bitrix-menu-test.sh

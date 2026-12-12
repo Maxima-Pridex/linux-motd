@@ -4,7 +4,7 @@ cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 # Load only the production BitrixVM functions; never touch /root or systemd.
 tmp=$(mktemp -d); trap 'rm -rf -- "$tmp"' EXIT
 STATE=$tmp/state; mkdir "$STATE"
-source <(sed -n '/^# BEGIN BitrixVM integration/,/^# END BitrixVM integration/p' install.sh)
+source <(sed -n '/^# BEGIN BitrixVM integration/,/^# END BitrixVM integration/p' admin-common.sh)
 BITRIX_PROFILE=$tmp/bash_profile; BITRIX_MENU=$tmp/menu.sh
 BITRIX_STATE=$STATE/bitrix-menu-original
 touch "$BITRIX_MENU"

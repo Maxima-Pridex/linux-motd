@@ -11,16 +11,23 @@ SHOW_NETWORK_FS=1
 SHOW_IP=1
 SHOW_CPU_MODEL=1
 ADMIN_GROUPS='sudo wheel'
+SHOW_SYSTEM_TIME=1
+SHOW_UPDATES=1
+SHOW_FAILED_SERVICES=1
+SHOW_REBOOT_REQUIRED=1
+SHOW_PROJECT_URL=1
+SHOW_ZRAM=1
+UPDATE_CHECK_INTERVAL=3600
 
 load_config() {
     local file=$1 key val
     [[ -r $file ]] || return 0
     while IFS='=' read -r key val; do
         case $key in
-            NETWORK_INTERVAL) [[ $val =~ ^[0-9]{1,5}$ ]] && (( 10#$val >= 30 && 10#$val <= 86400 )) && NETWORK_INTERVAL=$((10#$val));;
+            NETWORK_INTERVAL|UPDATE_CHECK_INTERVAL) [[ $val =~ ^[0-9]{1,5}$ ]] && (( 10#$val >= 30 && 10#$val <= 86400 )) && printf -v "$key" '%d' "$((10#$val))";;
             WARN_PERCENT|CRIT_PERCENT) [[ $val =~ ^[0-9]{1,3}$ ]] && (( 10#$val <= 100 )) && printf -v "$key" '%d' "$((10#$val))";;
             BAR_WIDTH) [[ $val =~ ^[0-9]{1,2}$ ]] && (( 10#$val >= 5 && 10#$val <= 40 )) && BAR_WIDTH=$((10#$val));;
-            SHOW_BARS|SHOW_COLORS|SHOW_NETWORK_FS|SHOW_IP|SHOW_CPU_MODEL) [[ $val == 0 || $val == 1 ]] && printf -v "$key" '%s' "$val";;
+            SHOW_BARS|SHOW_COLORS|SHOW_NETWORK_FS|SHOW_IP|SHOW_CPU_MODEL|SHOW_SYSTEM_TIME|SHOW_UPDATES|SHOW_FAILED_SERVICES|SHOW_REBOOT_REQUIRED|SHOW_PROJECT_URL|SHOW_ZRAM) [[ $val == 0 || $val == 1 ]] && printf -v "$key" '%s' "$val";;
             ADMIN_GROUPS) [[ $val =~ ^[a-zA-Z0-9_.\ -]+$ ]] && ADMIN_GROUPS=$val;;
         esac
     done < "$file"
@@ -105,4 +112,25 @@ read_cache() {
     local v; for v in "$C_OK" "$C_ATTEMPT" "$C_TOTAL" "$C_USED" "$C_AVAIL" "$C_PCT"; do [[ $v =~ ^(0|[1-9][0-9]{0,18})$ ]] || return 1; done
     [[ $C_INODE =~ ^(-1|0|[1-9][0-9]{0,2})$ ]] || return 1
     (( C_PCT <= 100 && C_INODE <= 100 )) || return 1
+}
+
+# Strict validation for the interactive configuration editor. Older files may omit new keys.
+validate_config() {
+    local line key val warn=80 crit=90 n=0
+    local -A seen=()
+    while IFS= read -r line || [[ -n $line ]]; do
+        ((n+=1)); [[ $line =~ ^[[:space:]]*(#.*)?$ ]] && continue
+        key=${line%%=*}; val=${line#*=}
+        if [[ $line != *=* || ! $key =~ ^[A-Z_]+$ || ${seen[$key]+x} ]]; then echo "Invalid or duplicate setting at line $n" >&2; return 1; fi
+        seen[$key]=1
+        case $key in
+            NETWORK_INTERVAL|UPDATE_CHECK_INTERVAL) [[ $val =~ ^[0-9]{1,5}$ ]] && ((10#$val>=30 && 10#$val<=86400)) || return 1;;
+            WARN_PERCENT|CRIT_PERCENT) [[ $val =~ ^[0-9]{1,3}$ ]] && ((10#$val<=100)) || return 1; if [[ $key == WARN_PERCENT ]]; then warn=$((10#$val)); else crit=$((10#$val)); fi;;
+            BAR_WIDTH) [[ $val =~ ^[0-9]{1,2}$ ]] && ((10#$val>=5 && 10#$val<=40)) || return 1;;
+            SHOW_BARS|SHOW_COLORS|SHOW_NETWORK_FS|SHOW_IP|SHOW_CPU_MODEL|SHOW_SYSTEM_TIME|SHOW_UPDATES|SHOW_FAILED_SERVICES|SHOW_REBOOT_REQUIRED|SHOW_PROJECT_URL|SHOW_ZRAM) [[ $val == 0 || $val == 1 ]] || return 1;;
+            ADMIN_GROUPS) [[ $val =~ ^[a-zA-Z0-9_.\ -]+$ ]] || return 1;;
+            *) echo "Unknown setting: $key" >&2; return 1;;
+        esac
+    done < "$1"
+    ((warn<crit)) || { echo 'WARN_PERCENT must be less than CRIT_PERCENT.' >&2; return 1; }
 }

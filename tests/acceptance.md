@@ -10,7 +10,7 @@ session open throughout login tests.
 2. Reinstall from a separate extracted archive. Verify no prompt, no duplicate
    profile hook, same path, unchanged custom config and permissions.
    Also test standalone GitHub installation, installed-copy update (approve/cancel),
-   unchanged source, offline `--local`, and a failed download. Confirm config
+   unchanged source, offline source-tree install, and a failed download. Confirm config
    and path remain unchanged and no GitHub request occurs on SSH login.
 3. SSH as root, a sudo/wheel user, and an ordinary user. Verify exactly one
    summary for each admin, none for ordinary users. Verify `ssh host true`,
@@ -32,7 +32,8 @@ session open throughout login tests.
    repeated installation, manual `/root/menu.sh`, and restoration on uninstall.
    Verify unrelated edits to `/root/.bash_profile` survive and a modified marker
    is not overwritten. Check owner, mode and SELinux context on the live VM.
-9. Uninstall. Verify timer/profile removed, Ubuntu stock hook restored, config
+9. Run config.sh; change the update interval, verify the timer; cancel or enter an invalid value and verify that configuration is unchanged. Check package cache on Ubuntu and CentOS, ZRAM and mixed swap against /proc/swaps, and verify no repository refresh occurs. Test updating from 0.1.4.
+10. Uninstall using uninstall.sh. Verify timer/profile removed, Ubuntu stock hook restored, config
    retained, normal SSH and file transfers work. Reinstall if needed.
 
 Measure login summary runtime with `time /opt/linux-motd/linux-motd.sh`
