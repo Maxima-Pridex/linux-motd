@@ -167,12 +167,22 @@ if [[ -f $STATE/install-path ]]; then
             printf '  MIGRATE    Ubuntu %s backup link\n' "$name"; changed=1
         fi
     done
+    # Reapply only known Ubuntu presentation hooks if a package has re-enabled them.
+    if grep -Eq '^ID="?ubuntu"?$' /etc/os-release; then
+        for name in 00-header 10-help-text 50-motd-news 91-release-upgrade; do
+            path=/etc/update-motd.d/$name
+            if [[ -L $path || -x $path ]]; then
+                printf '  DISABLE    Ubuntu %s hook (restore on uninstall)\n' "$name"; changed=1
+            fi
+        done
+    fi
     if (( ! changed )); then
         echo 'Already up to date. No files changed.'; exit 0
     fi
     printf 'Configuration and installation directory will be retained.\n'
     if (( migrate_bars )); then printf '  CHANGED    config.conf: SHOW_BARS=1 -> 0 (new compact layout; can be re-enabled)\n'; fi
-    read -r -p 'Apply the planned update? [y/N]: ' answer || exit 1
+    read -r -p 'Apply the planned update? [Y/n]: ' answer || exit 1
+    answer=${answer:-y}
     [[ $answer =~ ^([yY]|[yY][eE][sS])$ ]] || { echo 'Cancelled.'; exit 0; }
 fi
 [[ -d $DEST ]] || install -d -m 0755 "$DEST"

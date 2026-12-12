@@ -4,7 +4,8 @@ STATE=/etc/linux-motd
 PROFILE=/etc/profile.d/linux-motd.sh
 SERVICE=/etc/systemd/system/linux-motd.service
 TIMER=/etc/systemd/system/linux-motd.timer
-LANDSCAPE=/etc/update-motd.d/50-landscape-sysinfo
+MOTD_HOOK_DIR=/etc/update-motd.d
+LANDSCAPE=$MOTD_HOOK_DIR/50-landscape-sysinfo
 DEFAULT=/opt/linux-motd
 MARKER='# Managed by linux-motd'
 FILES=(common.sh linux-motd.sh collect-network-fs.sh collect-updates.sh admin-common.sh config.sh uninstall.sh install.sh README.md README.ru.md CHANGELOG.md LICENSE VERSION)
@@ -165,8 +166,15 @@ stock_hook() {
     fi
 }
 stock_extra() {
-    local action=$1 name=$2 path=/etc/update-motd.d/$2
-    stock_hook "$action" "$path" "$STATE/$name.mode" "$STATE/$name.link" "/etc/update-motd.d/.$name.linux-motd-disabled"
+    local action=$1 name=$2 path=$MOTD_HOOK_DIR/$2
+    stock_hook "$action" "$path" "$STATE/$name.mode" "$STATE/$name.link" "$MOTD_HOOK_DIR/.$name.linux-motd-disabled"
+}
+# Presentation-only hooks: leave update errors, end-of-support, security and other notices intact.
+stock_presentation() {
+    local action=$1 name
+    for name in 00-header 10-help-text 50-motd-news 91-release-upgrade; do
+        stock_extra "$action" "$name" || return 1
+    done
 }
 stock_landscape() {
     stock_hook "$1" "$LANDSCAPE" "$STATE/landscape-mode" "$STATE/landscape-link" "$LANDSCAPE.linux-motd-disabled"
@@ -255,8 +263,9 @@ Unit=linux-motd.service
 [Install]
 WantedBy=timers.target
 TIMER_EOF
-# Suppress only the Ubuntu system summary; retain other stock MOTD messages.
+# Suppress duplicate system summary and Ubuntu presentation-only messages.
 stock_landscape disable
+if grep -Eq '^ID="?ubuntu"?$' /etc/os-release; then stock_presentation disable; fi
 systemctl daemon-reload
 systemctl enable --now linux-motd.timer
 systemctl restart linux-motd.timer

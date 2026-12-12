@@ -5,13 +5,13 @@
 Lightweight Linux resource summary for interactive SSH administrator logins.
 No external APIs at login, extra packages, or permanently running collector process.
 
-**Version 1.0.2 — compact adaptive layout, ZRAM and cached package information.** Targets Ubuntu 22.04+, CentOS Stream 9,
+**Version 1.0.3 — compact adaptive layout, ZRAM and cached package information.** Targets Ubuntu 22.04+, CentOS Stream 9,
 Debian 12+, Rocky Linux 9 and AlmaLinux 9 with Bash and systemd. Tested in a
 Debian container and with simulated mounts/installer; live SSH/systemd and
 network filesystem failure tests on target servers are still required.
 
 ```text
-Linux MOTD v1.0.2  portal  https://github.com/Maxima-Pridex/linux-motd
+Linux MOTD v1.0.3  portal  https://github.com/Maxima-Pridex/linux-motd
 
 OS: CentOS Stream 9                       Kernel: 5.14.0
 Uptime: 12d 4h 15m                        Time: 2026-12-12 13:15:00 MSK
@@ -82,7 +82,7 @@ sudo bash /opt/linux-motd/install.sh
 It downloads the current `main` archive into a private temporary directory and
 hands control to the downloaded installer. The new installer validates its own
 managed files and Bash syntax, lists added, changed and unchanged files, and asks
-for confirmation before updating. If unchanged, it exits without reinstalling.
+for confirmation before updating (`[Y/n]`: Enter accepts; `n` cancels). If unchanged, it exits without reinstalling unless integration needs repair.
 The saved path and configuration are retained, except that upgrading from 0.x to 1.0.0 switches `SHOW_BARS=1` to `0` once, explicitly listed in the approved update plan. Re-enable bars using `config.sh` if desired. Download or validation failures
 occur before installation changes.
 When upgrading from 0.1.5 or earlier, the old installer may show its incomplete
@@ -101,8 +101,8 @@ sudo bash /opt/linux-motd/config.sh
 sudo bash /opt/linux-motd/uninstall.sh
 ```
 
-Uninstall asks for confirmation, disables the timers, removes the managed units and profile hook,
-restores the original Ubuntu landscape summary where applicable, and retains
+Uninstall asks for explicit confirmation (`[y/N]`), disables the timers, removes the managed units and profile hook,
+restores the original Ubuntu MOTD hooks it disabled where applicable, and retains
 `config.conf`. It does not remove other files or the installation directory.
 If a package upgrade recreated a conflicting landscape symlink, the installer
 warns and preserves the saved symlink instead of overwriting an unrelated file.
@@ -132,9 +132,14 @@ Other third-party login menus are not modified.
   Manual execution is allowed for other users. No PAM or SSH configuration is
   modified. Other shells (e.g. fish) are not supported for automatic output.
 - Ubuntu's standard `50-landscape-sysinfo` hook is disabled system-wide while
-  installed; other MOTD messages are left unchanged except for the known Ubuntu update and reboot notices when their corresponding linux-motd features are enabled. This means non-admins no
-  longer see that particular stock summary. Package upgrades may restore the
-  original hook; a subsequent installation from a complete source tree reapplies integration.
+  installed. On Ubuntu, `00-header`, `10-help-text`, `50-motd-news` and `91-release-upgrade` are also
+  disabled by removing execute permission (or saving a symlink under an ignored
+  name). The news configuration and timers are not changed. Known update and
+  reboot notices are suppressed only when corresponding linux-motd features
+  support them; unattended-upgrade errors, end-of-support notices and other
+  warnings remain. Release availability can still be checked manually. These hook changes affect all users, including non-admins; uninstall
+  restores only saved original states. Package upgrades may re-enable hooks;
+  rerunning the installer repairs the four presentation hooks after approval.
 - CPU, memory, uptime, load, global non-container IPs, local filesystem stats
   and Ubuntu reboot-required marker are obtained at invocation. Inode usage is
   shown as a warning when a threshold is reached. Filesystem usage is calculated

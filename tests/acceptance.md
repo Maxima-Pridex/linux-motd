@@ -15,13 +15,13 @@ session open throughout login tests.
 3. SSH as root, a sudo/wheel user, and an ordinary user. Verify exactly one
    summary for each admin, none for ordinary users. Verify `ssh host true`,
    `ssh -t host true`, SCP, SFTP and Ansible command output remain unchanged.
-   Check other Ubuntu MOTD messages remain and stock sysinfo does not duplicate.
+   Check that stock sysinfo, header, help links, news and release-upgrade advertisements do not appear; unattended-upgrade errors and end-of-support notices remain.
 4. Compare local disk values with `df -B1`, RAM with `free -b`, and IPs with
    `ip -o addr`. Verify color thresholds, ASCII/UTF-8 and narrow terminal.
    Verify the full URL fits on the title line when possible, shared second column,
    inline CPU/Load, ZRAM details and long mount paths on wider terminals, and
    graceful wrapping on narrower terminals. Check CPU topology on bare metal
-   and vCPU reporting inside a VM. Upgrade v1.0.0 or v1.0.1 to v1.0.2 with custom settings. Verify actual
+   and vCPU reporting inside a VM. Upgrade v1.0.0, v1.0.1 or v1.0.2 to v1.0.3 with custom settings. Verify actual
    SSH terminal width (without exporting COLUMNS), legacy link migration,
    both run-parts modes, and empty ZRAM without a compression ratio.
 5. Mount WebDAV, CIFS and NFS test shares. Verify cache appears, disappears from
@@ -39,7 +39,7 @@ session open throughout login tests.
    Verify unrelated edits to `/root/.bash_profile` survive and a modified marker
    is not overwritten. Check owner, mode and SELinux context on the live VM.
 9. Run config.sh; change the update interval, verify the timer; cancel or enter an invalid value and verify that configuration is unchanged. Check package cache on Ubuntu and CentOS, ZRAM and mixed swap against /proc/swaps, and verify no repository refresh occurs. Test updating from 0.1.4 and 0.1.5; verify the explicit one-time SHOW_BARS migration and preserve all other settings. for a single complete preview, use the fresh standalone installer once. Verify future updates list new files before confirmation.
-10. Uninstall using uninstall.sh. Verify timer/profile removed, Ubuntu stock hook restored, config
+10. Check update prompt: Enter accepts; n and EOF cancel without changes. Re-enable a presentation hook and verify same-version update offers repair. Uninstall using uninstall.sh (Enter cancels). Verify timer/profile removed, Ubuntu stock hook restored, config
    retained, normal SSH and file transfers work. Reinstall if needed.
 
 Measure login summary runtime with `time /opt/linux-motd/linux-motd.sh`

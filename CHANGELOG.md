@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.3
+
+- Suppress Ubuntu header, help links, MOTD news and release-upgrade advertisements with reversible hook changes; retain other system notices.
+- Default to Yes for a planned update (Enter), but cancel on EOF or an explicit non-Yes answer; uninstall and BitrixVM prompts remain opt-in.
+- Detect re-enabled Ubuntu presentation hooks even when program files are unchanged.
+
 ## 1.0.2
 - Read terminal width from the actual output TTY at SSH login; retain the COLUMNS fallback.
 - Exclude saved Ubuntu MOTD links from both run-parts modes; migrate managed legacy links and restore them on uninstall.

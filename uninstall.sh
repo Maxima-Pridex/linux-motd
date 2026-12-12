@@ -17,6 +17,7 @@ read -r -p 'Uninstall linux-motd? [y/N]: ' answer
     systemctl stop --no-block linux-motd.service 'linux-motd-fs-*.service' || true
     rm -f -- "$PROFILE" "$SERVICE" "$TIMER"
     stock_landscape restore
+    stock_presentation restore
     systemctl daemon-reload
     # Do not unlink locks: a D-state worker may still hold one. They vanish on reboot.
     rm -rf -- /run/linux-motd/cache
