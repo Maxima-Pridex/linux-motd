@@ -108,3 +108,49 @@ for answer in n N no invalid; do
 done
 if bash -c "$prompt"$'\nprintf accepted' </dev/null; then exit 1; fi
 printf 'PASS: update Enter/Yes accepts, No/invalid/EOF cancels.\n'
+# The unattended-upgrades hook is reversible, and prior disabled state is retained.
+path=$MOTD_HOOK_DIR/92-unattended-upgrades
+stock_extra disable 92-unattended-upgrades; stock_extra disable 92-unattended-upgrades
+[[ ! -x $path && $(cat "$STATE/92-unattended-upgrades.mode") == 751 ]]
+stock_extra restore 92-unattended-upgrades
+[[ $(stat -c %a "$path") == 751 && ! -e $STATE/92-unattended-upgrades.mode ]]
+chmod 640 "$path"; stock_extra disable 92-unattended-upgrades; stock_extra restore 92-unattended-upgrades
+[[ $(stat -c %a "$path") == 640 && ! -e $STATE/92-unattended-upgrades.mode ]]
+# Test the exact collector helper, using the same whitespace-delimited format as Ubuntu.
+source ./common.sh
+mkdir "$work/bin"
+cat > "$work/bin/apt-mark" <<'MOCK'
+#!/bin/sh
+[ "$1" = showhold ] || exit 2
+[ "${HOLD_FAIL:-0}" = 0 ] || exit 1
+printf '%s\n' "${MOCK_HOLDS:-}"
+MOCK
+chmod 755 "$work/bin/apt-mark"
+export PATH="$work/bin:$PATH"
+file=$work/kept-back
+[[ $(unattended_kept_back "$file") == 0 ]]
+printf ' \n\t\n' > "$file"; [[ $(unattended_kept_back "$file") == 0 ]]
+printf 'ubuntu-advantage-tools ubuntu-pro-client ubuntu-pro-client-l10n\n' > "$file"
+export MOCK_HOLDS=$'ubuntu-advantage-tools\nubuntu-pro-client\nubuntu-pro-client-l10n'
+[[ $(unattended_kept_back "$file") == 0 ]]
+printf 'ubuntu-advantage-tools ubuntu-pro-client ubuntu-pro-client-l10n tmux tmux libfoo:amd64\n' > "$file"
+[[ $(unattended_kept_back "$file") == 2 ]]
+export MOCK_HOLDS=$'ubuntu-pro-client\nlibfoo:amd64'
+[[ $(unattended_kept_back "$file") == 3 ]]
+export MOCK_HOLDS=''; [[ $(unattended_kept_back "$file") == 5 ]]
+export HOLD_FAIL=1; [[ $(unattended_kept_back "$file") == Unknown ]]; unset HOLD_FAIL
+printf 'invalid!\n' > "$file"; [[ $(unattended_kept_back "$file") == Unknown ]]
+# Actual login renderer, with an isolated temporary cache (no writes to /run).
+mkdir "$work/render" "$work/render-cache"
+cp common.sh config.conf linux-motd.sh VERSION "$work/render/"
+sed -i "s|^CACHE_ROOT=.*|CACHE_ROOT=$work/render-cache|" "$work/render/common.sh"
+cache=$work/render-cache/updates.cache
+for value in 0 3 N/A; do
+    printf '%s\t34\t8\tUnknown\tUnknown\tNo\t%s\n' "$(date +%s)" "$value" > "$cache"
+    COLUMNS=120 bash "$work/render/linux-motd.sh" > "$work/result"
+    if [[ $value == 3 ]]; then grep -Fxq 'WARNING: 3 updates held back by unattended-upgrades' "$work/result"; else ! grep -q 'updates held back by unattended-upgrades' "$work/result"; fi
+done
+printf '%s\t34\t8\tUnknown\tUnknown\tNo\n' "$(date +%s)" > "$cache"
+COLUMNS=120 bash "$work/render/linux-motd.sh" > "$work/result"
+! grep -q 'updates held back by unattended-upgrades' "$work/result"
+printf 'PASS: unattended-upgrades hook restoration, held-back filtering, failure handling, old-cache compatibility, and actual alert rendering.\n'

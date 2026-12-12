@@ -5,7 +5,7 @@
 Lightweight Linux resource summary for interactive SSH administrator logins.
 No external APIs at login, extra packages, or permanently running collector process.
 
-**Version 1.0.3 — compact adaptive layout, ZRAM and cached package information.** Targets Ubuntu 22.04+, CentOS Stream 9,
+**Version 1.0.4 — compact adaptive layout, ZRAM and cached package information.** Targets Ubuntu 22.04+, CentOS Stream 9,
 Debian 12+, Rocky Linux 9 and AlmaLinux 9 with Bash and systemd. Tested in a
 Debian container and with simulated mounts/installer; live SSH/systemd and
 network filesystem failure tests on target servers are still required.
@@ -136,10 +136,12 @@ Other third-party login menus are not modified.
   disabled by removing execute permission (or saving a symlink under an ignored
   name). The news configuration and timers are not changed. Known update and
   reboot notices are suppressed only when corresponding linux-motd features
-  support them; unattended-upgrade errors, end-of-support notices and other
-  warnings remain. Release availability can still be checked manually. These hook changes affect all users, including non-admins; uninstall
+  support them; the Ubuntu unattended-upgrades kept-back notice is replaced by
+  a filtered System alerts warning when update collection is enabled. End-of-support
+  and other notices remain. Release availability can still be checked manually. These hook changes affect all users, including non-admins; uninstall
   restores only saved original states. Package upgrades may re-enable hooks;
-  rerunning the installer repairs the four presentation hooks after approval.
+  rerunning the installer repairs the four presentation hooks and the replaced
+  unattended-upgrades hook after approval.
 - CPU, memory, uptime, load, global non-container IPs, local filesystem stats
   and Ubuntu reboot-required marker are obtained at invocation. Inode usage is
   shown as a warning when a threshold is reached. Filesystem usage is calculated
@@ -188,6 +190,12 @@ two days is flagged where the stamp is available. Missing or unsupported
 information is not represented as a verified zero. No package is installed by
 linux-motd. Ubuntu reboot marker is checked directly; DNF reboot advice depends
 on the installed needs-restarting plugin and cached collector result.
+On Ubuntu the collector counts unique packages in `/var/lib/unattended-upgrades/kept-back`,
+excluding explicit `apt-mark showhold` entries. Remaining packages are reported as
+held back, not necessarily failed. An unreadable list or failed hold query is
+reported as unknown. The count is cached; old cache formats are refreshed by the
+collector. The stock hook is restored when update collection is disabled or on uninstall.
+No APT holds are changed by linux-motd.
 
 Active ZRAM swap is separated from other swap using `/proc/swaps`; physical
 RAM allocated to ZRAM and compression details are read from sysfs when available.

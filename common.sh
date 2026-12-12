@@ -177,3 +177,25 @@ validate_config() {
     done < "$1"
     ((warn<crit)) || { echo 'WARN_PERCENT must be less than CRIT_PERCENT.' >&2; return 1; }
 }
+
+# Count unattended-upgrades kept-back packages, excluding explicit APT holds.
+# Only the background collector calls this helper; never query APT at login.
+unattended_kept_back() {
+    local file=$1 raw holds
+    if [[ ! -e $file && ! -L $file ]]; then printf '0\n'; return; fi
+    if [[ ! -f $file || ! -r $file ]] || ! raw=$(cat -- "$file"); then printf 'Unknown\n'; return; fi
+    if [[ -z ${raw//[[:space:]]/} ]]; then printf '0\n'; return; fi
+    if ! holds=$(timeout -k 1s 5s apt-mark showhold 2>/dev/null); then printf 'Unknown\n'; return; fi
+    # Use stdin and an explicit record boundary; no shell expansion of package names.
+    printf '%s\n\n%s\n' "$holds" "$raw" | awk '
+        BEGIN {phase=0; n=0; bad=0}
+        NF==0 {phase=1; next}
+        {for(i=1;i<=NF;i++) {
+            p=$i
+            if(p !~ /^[a-z0-9][a-z0-9+.-]*(:[a-z0-9][a-z0-9-]*)?$/) {bad=1; continue}
+            if(!phase) {hold[p]=1; continue}
+            base=p; sub(/:.*/,"",base)
+            if(!(p in hold) && !(base in hold) && !seen[p]++) n++
+        }}
+        END {if(bad) print "Unknown"; else print n}'
+}

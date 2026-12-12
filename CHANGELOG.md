@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.4
+
+- Report unattended-upgrades kept-back packages in System alerts using the background update cache; exclude explicit APT holds and distinguish unknown results.
+- Reversibly suppress the redundant Ubuntu 92-unattended-upgrades hook while update collection is enabled; repair re-enabled hooks and restore on uninstall or disabling updates.
+
 ## 1.0.3
 
 - Suppress Ubuntu header, help links, MOTD news and release-upgrade advertisements with reversible hook changes; retain other system notices.

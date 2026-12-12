@@ -162,7 +162,7 @@ if [[ -f $STATE/install-path ]]; then
     if [[ -f $STATE/landscape-link && -L $LANDSCAPE.linux-motd-disabled ]]; then
         printf '  MIGRATE    Ubuntu landscape backup link\n'; changed=1
     fi
-    for name in 90-updates-available 98-reboot-required; do
+    for name in 90-updates-available 98-reboot-required 92-unattended-upgrades; do
         if [[ -f $STATE/$name.link && -L /etc/update-motd.d/.$name.linux-motd-disabled ]]; then
             printf '  MIGRATE    Ubuntu %s backup link\n' "$name"; changed=1
         fi
@@ -175,6 +175,12 @@ if [[ -f $STATE/install-path ]]; then
                 printf '  DISABLE    Ubuntu %s hook (restore on uninstall)\n' "$name"; changed=1
             fi
         done
+    fi
+    if grep -Eq '^ID="?ubuntu"?$' /etc/os-release && ( source "$SRC/common.sh"; load_config "$cfg"; (( SHOW_UPDATES )) ); then
+        path=/etc/update-motd.d/92-unattended-upgrades
+        if [[ -L $path || -x $path ]]; then
+            printf '  DISABLE    Ubuntu 92-unattended-upgrades hook (restore on uninstall)\n'; changed=1
+        fi
     fi
     if (( ! changed )); then
         echo 'Already up to date. No files changed.'; exit 0

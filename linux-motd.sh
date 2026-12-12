@@ -244,13 +244,13 @@ if (( SHOW_IP )); then
 fi
 render_resources
 (( shown )) || printf '  No supported filesystems found.\n'
-reboot=Unknown
+reboot=Unknown; kept_back=N/A
 if (( SHOW_UPDATES )); then
     section 'System updates'
     collected=0; available=Unknown; security=Unknown; checked=Unknown; updated=Unknown
     if [[ -r $CACHE_ROOT/updates.cache ]]; then
-        IFS=$'\t' read -r collected available security checked updated reboot < "$CACHE_ROOT/updates.cache" || :
-        for k in collected available security checked updated; do [[ ${!k} =~ ^([0-9]{1,12}|Unknown|N/A)$ ]] || printf -v "$k" Unknown; done
+        IFS=$'\t' read -r collected available security checked updated reboot kept_back < "$CACHE_ROOT/updates.cache" || :
+        for k in collected available security checked updated kept_back; do [[ ${!k} =~ ^([0-9]{1,12}|Unknown|N/A)$ ]] || printf -v "$k" Unknown; done
     fi
     fmt_date() { if [[ $1 =~ ^[0-9]+$ && $1 != 0 ]]; then date -d "@$1" '+%Y-%m-%d %H:%M' 2>/dev/null || echo Unknown; else printf '%s' "$1"; fi; }
     count_color() { case $1 in 0) printf '%s' "$GREEN";; Unknown|N/A) printf '%s' "$DIM";; *) printf '%s' "$2";; esac; }
@@ -266,6 +266,13 @@ if (( SHOW_UPDATES )); then
     if [[ $checked =~ ^[0-9]+$ ]] && (( now-checked > 172800 )); then printf '%s  Package metadata older than 2 days%s\n' "$YELLOW" "$RESET"; fi
 fi
 alerts=()
+if (( SHOW_UPDATES )); then
+    if [[ $kept_back =~ ^[0-9]{1,12}$ ]] && (( 10#$kept_back > 0 )); then
+        alerts+=("$kept_back updates held back by unattended-upgrades")
+    elif [[ $kept_back == Unknown ]] && grep -Eq '^ID="?ubuntu"?$' /etc/os-release; then
+        alerts+=('Unattended-upgrades held-back status unknown')
+    fi
+fi
 if (( SHOW_REBOOT_REQUIRED )) && { [[ -e /run/reboot-required ]] || [[ $reboot == Yes ]]; }; then alerts+=('System reboot required'); fi
 failed=()
 if (( SHOW_FAILED_SERVICES )) && command -v systemctl >/dev/null; then

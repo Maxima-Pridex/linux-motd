@@ -9,8 +9,11 @@ load_config "$BASE/config.conf"
 (( SHOW_UPDATES )) || exit 0
 umask 022
 install -d -m 0755 "$CACHE_ROOT" || exit 1
-available=Unknown security=Unknown checked=Unknown updated=Unknown reboot=Unknown
+available=Unknown security=Unknown checked=Unknown updated=Unknown reboot=Unknown kept_back=N/A
 os_id=$(awk -F= '$1=="ID" {gsub(/"/,"",$2);print $2;exit}' /etc/os-release)
+if [[ $os_id == ubuntu ]]; then
+    kept_back=$(unattended_kept_back /var/lib/unattended-upgrades/kept-back)
+fi
 if command -v apt-get >/dev/null && [[ -d /var/lib/apt/lists ]]; then
     if [[ -x /usr/lib/update-notifier/apt-check ]]; then
         if raw=$(timeout -k 2s 20s /usr/lib/update-notifier/apt-check 2>&1) && [[ $raw =~ ^([0-9]+)\;([0-9]+)$ ]]; then
@@ -65,8 +68,8 @@ else
 fi
 # Missing package metadata must not look like a verified zero.
 if [[ $available =~ ^[0-9]+$ && $os_id =~ ^(ubuntu|debian|linuxmint)$ ]] && ! compgen -G '/var/lib/apt/lists/*Packages*' >/dev/null; then available=Unknown; security=Unknown; fi
-for v in available security checked updated; do [[ ${!v} =~ ^([0-9]{1,12}|Unknown|N/A)$ ]] || printf -v "$v" Unknown; done
+for v in available security checked updated kept_back; do [[ ${!v} =~ ^([0-9]{1,12}|Unknown|N/A)$ ]] || printf -v "$v" Unknown; done
 tmp=$(mktemp "$CACHE_ROOT/.updates.XXXXXX") || exit 1
 trap 'rm -f -- "$tmp"' EXIT
-printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$(date +%s)" "$available" "$security" "$checked" "$updated" "$reboot" > "$tmp"
+printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$(date +%s)" "$available" "$security" "$checked" "$updated" "$reboot" "$kept_back" > "$tmp"
 chmod 0644 "$tmp" && mv -fT -- "$tmp" "$CACHE_ROOT/updates.cache"

@@ -169,7 +169,7 @@ stock_extra() {
     local action=$1 name=$2 path=$MOTD_HOOK_DIR/$2
     stock_hook "$action" "$path" "$STATE/$name.mode" "$STATE/$name.link" "$MOTD_HOOK_DIR/.$name.linux-motd-disabled"
 }
-# Presentation-only hooks: leave update errors, end-of-support, security and other notices intact.
+# Presentation-only hooks: leave end-of-support, security and other notices intact.
 stock_presentation() {
     local action=$1 name
     for name in 00-header 10-help-text 50-motd-news 91-release-upgrade; do
@@ -220,6 +220,12 @@ EOF
         if [[ -f $UP_TIMER ]]; then systemctl disable --now linux-motd-updates.timer; fi
         if [[ -f $UP_SERVICE ]]; then systemctl stop --no-block linux-motd-updates.service; fi
         stock_extra restore 90-updates-available
+    fi
+    # Replace the Ubuntu kept-back notice only while our update collector is enabled.
+    if (( SHOW_UPDATES )) && grep -Eq '^ID="?ubuntu"?$' /etc/os-release; then
+        stock_extra disable 92-unattended-upgrades
+    else
+        stock_extra restore 92-unattended-upgrades
     fi
     if (( SHOW_REBOOT_REQUIRED )) && [[ -f /etc/debian_version ]]; then stock_extra disable 98-reboot-required; else stock_extra restore 98-reboot-required; fi
 }
