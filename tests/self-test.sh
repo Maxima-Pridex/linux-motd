@@ -41,7 +41,7 @@ printf '%s 0 101 ok 0 0 0 999 -1\n' "$sig" > "$tmp/cache"
 read -r total used avail pct inode < <(fs_stats /)
 (( total > 0 && used >= 0 && avail >= 0 && pct <= 100 ))
 LC_ALL=C ./linux-motd.sh > "$tmp/output"
-grep -q 'Linux MOTD v1.0.1' "$tmp/output"; grep -q '^RAM' "$tmp/output"
+grep -q 'Linux MOTD v1.0.2' "$tmp/output"; grep -q '^RAM' "$tmp/output"
 [[ -z $(./linux-motd.sh --login) ]]
 for columns in 40 60 80 100 120 160; do
     COLUMNS=$columns LC_ALL=C bash ./linux-motd.sh > "$tmp/output"
@@ -62,3 +62,5 @@ if validate_config "$tmp/invalid" 2>/dev/null; then exit 1; fi
 printf 'PASS: syntax, config, mount filtering, remote classification, cache validation, filesystem stats, manual output, noninteractive login guard.\n'
 bash tests/bitrix-menu-test.sh
 bash tests/layout-test.sh
+
+bash tests/motd-integration-test.sh

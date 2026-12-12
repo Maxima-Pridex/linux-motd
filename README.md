@@ -5,13 +5,13 @@
 Lightweight Linux resource summary for interactive SSH administrator logins.
 No external APIs at login, extra packages, or permanently running collector process.
 
-**Version 1.0.1 — compact adaptive layout, ZRAM and cached package information.** Targets Ubuntu 22.04+, CentOS Stream 9,
+**Version 1.0.2 — compact adaptive layout, ZRAM and cached package information.** Targets Ubuntu 22.04+, CentOS Stream 9,
 Debian 12+, Rocky Linux 9 and AlmaLinux 9 with Bash and systemd. Tested in a
 Debian container and with simulated mounts/installer; live SSH/systemd and
 network filesystem failure tests on target servers are still required.
 
 ```text
-Linux MOTD v1.0.1  portal  https://github.com/Maxima-Pridex/linux-motd
+Linux MOTD v1.0.2  portal  https://github.com/Maxima-Pridex/linux-motd
 
 OS: CentOS Stream 9                       Kernel: 5.14.0
 Uptime: 12d 4h 15m                        Time: 2026-12-12 13:15:00 MSK
@@ -106,6 +106,8 @@ restores the original Ubuntu landscape summary where applicable, and retains
 `config.conf`. It does not remove other files or the installation directory.
 If a package upgrade recreated a conflicting landscape symlink, the installer
 warns and preserves the saved symlink instead of overwriting an unrelated file.
+Managed legacy backup links are migrated automatically to a name ending in `~`,
+which is ignored by both normal and LSB run-parts.
 
 ### BitrixVM login menu
 

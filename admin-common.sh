@@ -5,7 +5,6 @@ PROFILE=/etc/profile.d/linux-motd.sh
 SERVICE=/etc/systemd/system/linux-motd.service
 TIMER=/etc/systemd/system/linux-motd.timer
 LANDSCAPE=/etc/update-motd.d/50-landscape-sysinfo
-LANDSCAPE_LINK_BACKUP=$LANDSCAPE.linux-motd-disabled
 DEFAULT=/opt/linux-motd
 MARKER='# Managed by linux-motd'
 FILES=(common.sh linux-motd.sh collect-network-fs.sh collect-updates.sh admin-common.sh config.sh uninstall.sh install.sh README.md README.ru.md CHANGELOG.md LICENSE VERSION)
@@ -119,21 +118,58 @@ bitrix_restore() {
 
 UP_SERVICE=/etc/systemd/system/linux-motd-updates.service
 UP_TIMER=/etc/systemd/system/linux-motd-updates.timer
-stock_extra() {
-    local action=$1 name=$2 path=/etc/update-motd.d/$2 saved=$STATE/$2.mode link=$STATE/$2.link backup=/etc/update-motd.d/.$2.linux-motd-disabled mode
-    if [[ $action == disable ]]; then
-        if [[ -L $path && ! -e $backup && ! -L $backup && ! -e $saved && ! -e $link ]]; then
-            printf '1\n' | write_managed "$link"; mv -T -- "$path" "$backup"
-        elif [[ -f $path && ! -L $path && -x $path && ! -e $saved && ! -e $link ]]; then
-            stat -c '%a' "$path" | write_managed "$saved"; chmod a-x "$path"
-        fi
-    else
-        if [[ -f $saved && -f $path && ! -L $path && ! -x $path ]]; then
-            read -r mode < "$saved"; if [[ $mode =~ ^[0-7]{3,4}$ ]]; then chmod "$mode" "$path"; rm -f -- "$saved"; fi
-        elif [[ -f $link && -L $backup && ! -e $path && ! -L $path ]]; then
-            mv -T -- "$backup" "$path"; rm -f -- "$link"
+# Keep backup links in the same directory (relative targets remain valid),
+# with a suffix ignored by both normal and --lsbsysinit run-parts.
+# Only migrate legacy links when our saved state proves ownership.
+stock_hook() {
+    local action=$1 path=$2 saved=$3 link=$4 legacy=$5 mode backup=$2.linux-motd-disabled~
+    if [[ -f $link && -L $legacy ]]; then
+        if [[ ! -e $backup && ! -L $backup ]]; then
+            mv -T -- "$legacy" "$backup" || return 1
+        else
+            echo "Conflicting stock MOTD backups retained: $legacy and $backup" >&2
+            return 0
         fi
     fi
+    if [[ $action == disable ]]; then
+        if [[ -L $path ]]; then
+            if [[ ! -e $backup && ! -L $backup && ! -e $saved && ! -e $link ]]; then
+                printf '1\n' | write_managed "$link"; mv -T -- "$path" "$backup"
+            elif [[ -f $link && -L $backup && $(readlink "$path") == "$(readlink "$backup")" ]]; then
+                rm -- "$path"
+            else
+                echo "Stock MOTD symlink could not be disabled safely: $path" >&2
+            fi
+        elif [[ -f $path && ! -L $path && -x $path ]]; then
+            if [[ ! -e $saved && ! -e $link ]]; then
+                stat -c '%a' "$path" | write_managed "$saved"; chmod a-x "$path"
+            elif [[ -f $saved && ! -e $link ]]; then
+                chmod a-x "$path"
+            else
+                echo "Stock MOTD file could not be disabled safely: $path" >&2
+            fi
+        fi
+    elif [[ -f $saved ]]; then
+        if [[ -f $path && ! -L $path && ! -x $path ]]; then
+            read -r mode < "$saved"
+            if [[ $mode =~ ^[0-7]{3,4}$ ]]; then chmod "$mode" "$path"; rm -f -- "$saved"; fi
+        else
+            echo "Stock MOTD mode state retained for manual review: $saved" >&2
+        fi
+    elif [[ -f $link ]]; then
+        if [[ -L $backup && ! -e $path && ! -L $path ]]; then
+            mv -T -- "$backup" "$path"; rm -f -- "$link"
+        else
+            echo "Stock MOTD path conflict or missing backup; state retained: $link" >&2
+        fi
+    fi
+}
+stock_extra() {
+    local action=$1 name=$2 path=/etc/update-motd.d/$2
+    stock_hook "$action" "$path" "$STATE/$name.mode" "$STATE/$name.link" "/etc/update-motd.d/.$name.linux-motd-disabled"
+}
+stock_landscape() {
+    stock_hook "$1" "$LANDSCAPE" "$STATE/landscape-mode" "$STATE/landscape-link" "$LANDSCAPE.linux-motd-disabled"
 }
 admin_init() {
     (( EUID == 0 )) || { echo 'Run as root.' >&2; return 1; }
@@ -171,7 +207,7 @@ EOF
         systemctl restart linux-motd-updates.timer
         systemctl start --no-block linux-motd-updates.service
         # Keep Ubuntu stock update notice if apt-check is missing.
-        if [[ -x /usr/lib/update-notifier/apt-check ]]; then stock_extra disable 90-updates-available; fi
+        if [[ -x /usr/lib/update-notifier/apt-check ]]; then stock_extra disable 90-updates-available; else stock_extra restore 90-updates-available; fi
     else
         if [[ -f $UP_TIMER ]]; then systemctl disable --now linux-motd-updates.timer; fi
         if [[ -f $UP_SERVICE ]]; then systemctl stop --no-block linux-motd-updates.service; fi
@@ -220,19 +256,7 @@ Unit=linux-motd.service
 WantedBy=timers.target
 TIMER_EOF
 # Suppress only the Ubuntu system summary; retain other stock MOTD messages.
-if [[ -L $LANDSCAPE ]]; then
-    if [[ ! -e $LANDSCAPE_LINK_BACKUP && ! -L $LANDSCAPE_LINK_BACKUP ]]; then
-        printf '1\n' | write_managed "$STATE/landscape-link"
-        mv -T -- "$LANDSCAPE" "$LANDSCAPE_LINK_BACKUP"
-    elif [[ -f $STATE/landscape-link && -L $LANDSCAPE_LINK_BACKUP && $(readlink "$LANDSCAPE") == "$(readlink "$LANDSCAPE_LINK_BACKUP")" ]]; then
-        rm -- "$LANDSCAPE"
-    else
-        echo "Stock MOTD symlink could not be disabled safely: $LANDSCAPE" >&2
-    fi
-elif [[ -f $LANDSCAPE ]]; then
-    if [[ ! -e $STATE/landscape-mode ]]; then stat -c '%a' "$LANDSCAPE" | write_managed "$STATE/landscape-mode"; fi
-    chmod a-x "$LANDSCAPE"
-fi
+stock_landscape disable
 systemctl daemon-reload
 systemctl enable --now linux-motd.timer
 systemctl restart linux-motd.timer

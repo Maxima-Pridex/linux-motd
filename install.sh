@@ -7,7 +7,6 @@ PROFILE=/etc/profile.d/linux-motd.sh
 SERVICE=/etc/systemd/system/linux-motd.service
 TIMER=/etc/systemd/system/linux-motd.timer
 LANDSCAPE=/etc/update-motd.d/50-landscape-sysinfo
-LANDSCAPE_LINK_BACKUP=$LANDSCAPE.linux-motd-disabled
 DEFAULT=/opt/linux-motd
 MARKER='# Managed by linux-motd'
 FILES=(common.sh linux-motd.sh collect-network-fs.sh collect-updates.sh admin-common.sh config.sh uninstall.sh install.sh README.md README.ru.md CHANGELOG.md LICENSE VERSION)
@@ -159,6 +158,15 @@ if [[ -f $STATE/install-path ]]; then
         done
     fi
     [[ -f $STATE/repository && $(cat "$STATE/repository") == "$REPOSITORY" ]] || changed=1
+    # Reapply integration if a managed legacy link still needs migration.
+    if [[ -f $STATE/landscape-link && -L $LANDSCAPE.linux-motd-disabled ]]; then
+        printf '  MIGRATE    Ubuntu landscape backup link\n'; changed=1
+    fi
+    for name in 90-updates-available 98-reboot-required; do
+        if [[ -f $STATE/$name.link && -L /etc/update-motd.d/.$name.linux-motd-disabled ]]; then
+            printf '  MIGRATE    Ubuntu %s backup link\n' "$name"; changed=1
+        fi
+    done
     if (( ! changed )); then
         echo 'Already up to date. No files changed.'; exit 0
     fi

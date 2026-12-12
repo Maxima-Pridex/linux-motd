@@ -24,8 +24,8 @@ if [[ $(locale charmap 2>/dev/null) == UTF-8 ]]; then FULL='█'; EMPTY='░'; f
 export LC_ALL=C
 cols=${COLUMNS:-80}
 if [[ -t 1 ]]; then
-    size=$(stty size <&1 2>/dev/null) && cols=${size##* }
-fi
+    size=$(stty size 2>/dev/null <&3) && [[ ${size##* } =~ ^[1-9][0-9]{0,3}$ ]] && cols=${size##* }
+fi 3<&1
 [[ $cols =~ ^[0-9]{1,4}$ ]] && (( cols > 0 )) || cols=80
 section() { printf '\n%s%s%s\n' "$BLUE" "$1" "$RESET"; }
 second_col=0
@@ -151,8 +151,11 @@ if (( zt > 0 )); then
     p=$((zu*100/zt)); detail_parts=()
     if (( ${#algorithms[@]} )); then detail_parts+=("$(printf '%s\n' "${algorithms[@]}" | sort -u | paste -sd/ -)"); fi
     if (( ! zstats && physical > 0 )); then
-        ratio=$(awk -v a="$orig" -v b="$physical" 'BEGIN{printf "%.1f",a/b}')
-        detail_parts+=("Ratio: $ratio" "RAM: $(human "$physical")")
+        if (( zu > 0 )); then
+            ratio=$(awk -v a="$orig" -v b="$physical" 'BEGIN{printf "%.1f",a/b}')
+            detail_parts+=("Ratio: $ratio")
+        fi
+        detail_parts+=("RAM: $(human "$physical")")
     fi
     detail=; for part in "${detail_parts[@]}"; do detail+="${detail:+, }$part"; done
     [[ -z $detail ]] || detail="($detail)"

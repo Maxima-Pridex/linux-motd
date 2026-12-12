@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.2
+- Read terminal width from the actual output TTY at SSH login; retain the COLUMNS fallback.
+- Exclude saved Ubuntu MOTD links from both run-parts modes; migrate managed legacy links and restore them on uninstall.
+- Hide ZRAM compression ratio when no swap pages are used; retain physical RAM information.
+
 ## 1.0.1
 - Remove the title separator and keep the full project URL inline when it fits.
 - Share a dynamically sized second column across system, resource and update rows; include full CPU, ZRAM and mount labels when space permits.
