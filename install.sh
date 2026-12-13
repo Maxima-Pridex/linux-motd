@@ -169,12 +169,15 @@ if [[ -f $STATE/install-path ]]; then
     done
     # Reapply only known Ubuntu presentation hooks if a package has re-enabled them.
     if grep -Eq '^ID="?ubuntu"?$' /etc/os-release; then
-        for name in 00-header 10-help-text 50-motd-news 91-release-upgrade; do
+        for name in 00-header 10-help-text 91-release-upgrade; do
             path=/etc/update-motd.d/$name
             if [[ -L $path || -x $path ]]; then
                 printf '  DISABLE    Ubuntu %s hook (restore on uninstall)\n' "$name"; changed=1
             fi
         done
+        if ( source "$SRC/admin-common.sh"; news_repair_needed ); then
+            printf '  REPAIR     Ubuntu MOTD news (native configuration and executable hook)\n'; changed=1
+        fi
     fi
     if grep -Eq '^ID="?ubuntu"?$' /etc/os-release && ( source "$SRC/common.sh"; load_config "$cfg"; (( SHOW_UPDATES )) ); then
         path=/etc/update-motd.d/92-unattended-upgrades

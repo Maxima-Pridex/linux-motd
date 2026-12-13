@@ -71,6 +71,18 @@ zu=1; orig=4096; physical=2048; eval "$block"$'\n:'
 printf 'PASS: empty ZRAM suppresses ratio; nonempty ZRAM retains ratio even at rounded 0%%.\n'
 # Ubuntu presentation hooks: exercise the actual group helper without touching /etc.
 MOTD_HOOK_DIR=$work/presentation; mkdir "$MOTD_HOOK_DIR"
+NEWS_CONFIG=$work/motd-news
+printf 'ENABLED=1 # original comment\nURLS="https://example.invalid"\nWAIT=5\n' > "$NEWS_CONFIG"
+cp "$NEWS_CONFIG" "$work/news-original"
+# Mock systemctl to avoid touching any host services.
+systemctl() {
+    case $1 in
+        is-failed) [[ ${news_failed:-0} == 1 ]];;
+        show) printf '%s\n' "${news_status:-203}";;
+        reset-failed) printf '%s\n' "$*" >> "$work/news-actions"; news_failed=0;;
+        *) return 1;;
+    esac
+}
 for name in 00-header 10-help-text 50-motd-news 91-release-upgrade 92-unattended-upgrades 95-hwe-eol; do
     printf '#!/bin/sh\nexit 0\n' > "$MOTD_HOOK_DIR/$name"
     chmod 751 "$MOTD_HOOK_DIR/$name"
@@ -79,10 +91,11 @@ done
 chmod 640 "$MOTD_HOOK_DIR/10-help-text"
 rm "$MOTD_HOOK_DIR/50-motd-news"; ln -s ../target "$MOTD_HOOK_DIR/50-motd-news"
 stock_presentation disable; stock_presentation disable
-[[ ! -x $MOTD_HOOK_DIR/00-header && ! -x $MOTD_HOOK_DIR/10-help-text && ! -e $MOTD_HOOK_DIR/50-motd-news ]]
+[[ ! -x $MOTD_HOOK_DIR/00-header && ! -x $MOTD_HOOK_DIR/10-help-text && -x $MOTD_HOOK_DIR/50-motd-news ]]
+grep -Fxq "$NEWS_MARKER" "$NEWS_CONFIG"
 [[ -x $work/target && ! -e $STATE/10-help-text.mode && ! -x $MOTD_HOOK_DIR/91-release-upgrade ]]
 if command -v run-parts >/dev/null; then
-    expected=$(printf '%s\n' "$MOTD_HOOK_DIR/92-unattended-upgrades" "$MOTD_HOOK_DIR/95-hwe-eol")
+    expected=$(printf '%s\n' "$MOTD_HOOK_DIR/50-motd-news" "$MOTD_HOOK_DIR/92-unattended-upgrades" "$MOTD_HOOK_DIR/95-hwe-eol")
     [[ $(run-parts --test "$MOTD_HOOK_DIR") == "$expected" ]]
     if run-parts --lsbsysinit --test "$MOTD_HOOK_DIR" >/dev/null 2>&1; then
         [[ $(run-parts --lsbsysinit --test "$MOTD_HOOK_DIR") == "$expected" ]]
@@ -96,6 +109,54 @@ stock_presentation restore; stock_presentation restore
 [[ $(stat -c %a "$MOTD_HOOK_DIR/10-help-text") == 640 ]]
 [[ $(readlink "$MOTD_HOOK_DIR/50-motd-news") == ../target ]]
 [[ $(stat -c %a "$MOTD_HOOK_DIR/91-release-upgrade") == 751 && $(stat -c %a "$MOTD_HOOK_DIR/92-unattended-upgrades") == 751 && $(stat -c %a "$MOTD_HOOK_DIR/95-hwe-eol") == 751 ]]
+cmp "$NEWS_CONFIG" "$work/news-original"
+# Upgrade from <=1.0.5, regular hook with saved mode.
+rm "$MOTD_HOOK_DIR/50-motd-news"
+cp "$work/target" "$MOTD_HOOK_DIR/50-motd-news"
+chmod 751 "$MOTD_HOOK_DIR/50-motd-news"
+stock_extra disable 50-motd-news
+news_failed=1; news_status=203
+news_repair_needed
+stock_news disable
+[[ $(stat -c %a "$MOTD_HOOK_DIR/50-motd-news") == 751 && ! -e $STATE/50-motd-news.mode ]]
+grep -Fxq "$NEWS_MARKER" "$NEWS_CONFIG"
+grep -Fxq 'reset-failed motd-news.service' "$work/news-actions"
+! news_repair_needed
+stock_news disable; stock_news restore
+cmp "$NEWS_CONFIG" "$work/news-original"
+# Legacy symlink migration and preservation of an unrelated failure.
+rm "$MOTD_HOOK_DIR/50-motd-news"
+ln -s ../target "$MOTD_HOOK_DIR/50-motd-news"
+stock_extra disable 50-motd-news
+news_failed=1; news_status=1
+before=$(wc -l < "$work/news-actions")
+stock_news disable
+[[ -L $MOTD_HOOK_DIR/50-motd-news && $(readlink "$MOTD_HOOK_DIR/50-motd-news") == ../target ]]
+[[ $news_failed == 1 && $(wc -l < "$work/news-actions") == "$before" ]]
+stock_news restore
+cmp "$NEWS_CONFIG" "$work/news-original"
+# Preserve previously disabled settings, custom changes, ambiguous config.
+printf 'ENABLED=0 # local decision\n' > "$NEWS_CONFIG"
+stock_news disable; stock_news restore
+grep -Fxq 'ENABLED=0 # local decision' "$NEWS_CONFIG"
+[[ ! -e $STATE/motd-news-enabled-original ]]
+cp "$work/news-original" "$NEWS_CONFIG"
+stock_news disable
+sed -i 's/WAIT=5/WAIT=10/' "$NEWS_CONFIG"
+stock_news restore
+grep -Fxq 'WAIT=10' "$NEWS_CONFIG"
+grep -Fxq 'ENABLED=1 # original comment' "$NEWS_CONFIG"
+stock_news disable
+printf 'ENABLED=1 # admin changed\n' > "$NEWS_CONFIG"
+stock_news restore 2>/dev/null
+grep -Fxq 'ENABLED=1 # admin changed' "$NEWS_CONFIG"
+[[ -f $STATE/motd-news-enabled-original ]]
+rm "$STATE/motd-news-enabled-original"
+printf 'ENABLED=1\nENABLED=0\n' > "$NEWS_CONFIG"
+stock_news disable 2>/dev/null
+[[ ! -e $STATE/motd-news-enabled-original ]]
+printf 'PASS: native Ubuntu news setting, legacy hook repair, specific failed-state reset, original settings and manual edits preserved.\n'
+unset -f systemctl
 printf 'PASS: Ubuntu presentation disable/restore, prior disabled state, package re-enable, and preservation of notices.\n'
 # Execute exactly the confirmation block from install.sh with controlled input.
 prompt=$(sed -n '/read -r -p '\''Apply the planned update?/,/echo '\''Cancelled.'\''; exit 0; }/p' install.sh)

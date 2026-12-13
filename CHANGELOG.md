@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.6
+
+- Disable Ubuntu MOTD news through its native ENABLED setting instead of removing executable permissions. Preserve timers, restore legacy hook state and clear its old 203/EXEC failure. Restore the original configuration line on uninstall only if the managed line is unchanged.
+
 ## 1.0.5
 
 - Recognize DNF automatic upgrade transactions with status markers in the Altered column; verify success and use the transaction end time.

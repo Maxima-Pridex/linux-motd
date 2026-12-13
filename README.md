@@ -5,13 +5,13 @@
 Lightweight Linux resource summary for interactive SSH administrator logins.
 No external APIs at login, extra packages, or permanently running collector process.
 
-**Version 1.0.5 — compact adaptive layout, ZRAM and cached package information.** Targets Ubuntu 22.04+, CentOS Stream 9,
+**Version 1.0.6 — compact adaptive layout, ZRAM and cached package information.** Targets Ubuntu 22.04+, CentOS Stream 9,
 Debian 12+, Rocky Linux 9 and AlmaLinux 9 with Bash and systemd. Tested in a
 Debian container and with simulated mounts/installer; live SSH/systemd and
 network filesystem failure tests on target servers are still required.
 
 ```text
-Linux MOTD v1.0.5  portal  https://github.com/Maxima-Pridex/linux-motd
+Linux MOTD v1.0.6  portal  https://github.com/Maxima-Pridex/linux-motd
 
 OS: CentOS Stream 9                       Kernel: 5.14.0
 Uptime: 12d 4h 15m                        Time: 2026-12-12 13:15:00 MSK
@@ -132,15 +132,19 @@ Other third-party login menus are not modified.
   Manual execution is allowed for other users. No PAM or SSH configuration is
   modified. Other shells (e.g. fish) are not supported for automatic output.
 - Ubuntu's standard `50-landscape-sysinfo` hook is disabled system-wide while
-  installed. On Ubuntu, `00-header`, `10-help-text`, `50-motd-news` and `91-release-upgrade` are also
+  installed. On Ubuntu, `00-header`, `10-help-text` and `91-release-upgrade` are also
   disabled by removing execute permission (or saving a symlink under an ignored
-  name). The news configuration and timers are not changed. Known update and
+  name). Ubuntu MOTD news is disabled using `ENABLED=0` in `/etc/default/motd-news`;
+  its executable and timer remain intact. Upgrades restore the original mode or
+  link saved by older linux-motd versions and clear a legacy 203/EXEC failure
+  after restoring the executable. Uninstall restores the original ENABLED line
+  only if the managed line is unchanged; unusual configurations are left untouched. Known update and
   reboot notices are suppressed only when corresponding linux-motd features
   support them; the Ubuntu unattended-upgrades kept-back notice is replaced by
   a filtered System alerts warning when update collection is enabled. End-of-support
   and other notices remain. Release availability can still be checked manually. These hook changes affect all users, including non-admins; uninstall
   restores only saved original states. Package upgrades may re-enable hooks;
-  rerunning the installer repairs the four presentation hooks and the replaced
+  rerunning the installer repairs the three presentation hooks, migrates legacy news hook state and repairs the replaced
   unattended-upgrades hook after approval.
 - CPU, memory, uptime, load, global non-container IPs, local filesystem stats
   and Ubuntu reboot-required marker are obtained at invocation. Inode usage is

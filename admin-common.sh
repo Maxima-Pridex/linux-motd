@@ -169,12 +169,81 @@ stock_extra() {
     local action=$1 name=$2 path=$MOTD_HOOK_DIR/$2
     stock_hook "$action" "$path" "$STATE/$name.mode" "$STATE/$name.link" "$MOTD_HOOK_DIR/.$name.linux-motd-disabled"
 }
+# Ubuntu's timer executes 50-motd-news directly. Keep the executable intact;
+# disable news through its native configuration, without touching its timer.
+NEWS_CONFIG=/etc/default/motd-news
+NEWS_MARKER='ENABLED=0 # linux-motd: disabled Ubuntu MOTD news'
+news_assignment() {
+    # Only a single, simple ENABLED assignment is supported; never source it.
+    awk '/^[[:blank:]]*ENABLED[[:blank:]]*=/ {n++; line=$0} END {if(n==1 && line ~ /^[[:blank:]]*ENABLED=[01]([[:blank:]]*(#.*)?)$/) print line; else exit 1}' "$NEWS_CONFIG"
+}
+news_replace() {
+    local old=$1 new=$2 tmp hash
+    bitrix_safe_file "$NEWS_CONFIG" || return 1
+    hash=$(bitrix_hash "$NEWS_CONFIG") || return 1
+    [[ $(news_assignment) == "$old" ]] || return 1
+    tmp=$(mktemp "${NEWS_CONFIG}.linux-motd.XXXXXX") || return 1
+    if ! cp -a -- "$NEWS_CONFIG" "$tmp" || ! NEWS_OLD="$old" NEWS_NEW="$new" awk '$0==ENVIRON["NEWS_OLD"] {print ENVIRON["NEWS_NEW"]; next} {print}' "$NEWS_CONFIG" > "$tmp" ||
+       ! bitrix_safe_file "$NEWS_CONFIG" || [[ $(bitrix_hash "$NEWS_CONFIG") != "$hash" ]] || ! mv -fT -- "$tmp" "$NEWS_CONFIG"; then
+        rm -f -- "$tmp"; return 1
+    fi
+}
+news_repair_needed() {
+    [[ -e $STATE/50-motd-news.mode || -e $STATE/50-motd-news.link ]] && return 0
+    [[ ! -e $STATE/motd-news-enabled-original && ! -L $STATE/motd-news-enabled-original ]] || return 1
+    bitrix_safe_file "$NEWS_CONFIG" && [[ $(news_assignment) =~ ^[[:blank:]]*ENABLED=1([[:blank:]]|$) ]]
+}
+stock_news() {
+    local action=$1 saved=$STATE/motd-news-enabled-original line original tmp legacy=0 status
+    [[ -e $STATE/50-motd-news.mode || -e $STATE/50-motd-news.link ]] && legacy=1
+    if [[ $action == disable ]]; then
+        if [[ -e $NEWS_CONFIG || -L $NEWS_CONFIG ]]; then
+            if ! bitrix_safe_file "$NEWS_CONFIG" || ! line=$(news_assignment); then
+                echo 'WARNING: Unsupported or unsafe Ubuntu MOTD news configuration; left unchanged.' >&2
+            elif [[ -e $saved || -L $saved ]]; then
+                if [[ $line != "$NEWS_MARKER" ]]; then
+                    echo "WARNING: Ubuntu MOTD news setting changed manually; saved state retained: $saved" >&2
+                fi
+            elif [[ $line =~ ^[[:blank:]]*ENABLED=1([[:blank:]]|$) ]]; then
+                tmp=$(mktemp "$STATE/.motd-news.XXXXXX") || return 1
+                if ! printf '%s\n' "$line" > "$tmp" || ! mv -nT -- "$tmp" "$saved" || [[ -e $tmp ]]; then
+                    rm -f -- "$tmp"; return 1
+                fi
+                if ! news_replace "$line" "$NEWS_MARKER"; then
+                    rm -f -- "$saved"; echo 'WARNING: Could not disable Ubuntu MOTD news safely.' >&2
+                fi
+            fi
+        elif (( legacy )); then
+            echo 'WARNING: Ubuntu MOTD news configuration missing; restoring the executable hook only.' >&2
+        fi
+        # Migrate installations <= 1.0.5 even if the configuration is unusual.
+        stock_extra restore 50-motd-news || return 1
+        # Clear only the old execution failure after restoring the executable.
+        if (( legacy )) && [[ -x $MOTD_HOOK_DIR/50-motd-news ]] && systemctl is-failed --quiet motd-news.service; then
+            status=$(systemctl show -p ExecMainStatus --value motd-news.service 2>/dev/null) || status=
+            if [[ $status == 203 ]]; then systemctl reset-failed motd-news.service || return 1; fi
+        fi
+    elif [[ $action == restore ]]; then
+        stock_extra restore 50-motd-news || return 1
+        if [[ -e $saved || -L $saved ]]; then
+            if bitrix_safe_file "$saved" && bitrix_safe_file "$NEWS_CONFIG" &&
+               IFS= read -r original < "$saved" && [[ $original =~ ^[[:blank:]]*ENABLED=1([[:blank:]]*(#.*)?)$ ]] &&
+               news_replace "$NEWS_MARKER" "$original"; then
+                rm -f -- "$saved"
+            else
+                echo "WARNING: Ubuntu MOTD news configuration changed or unsafe; saved state retained: $saved" >&2
+            fi
+        fi
+    fi
+    return 0
+}
 # Presentation-only hooks: leave end-of-support, security and other notices intact.
 stock_presentation() {
     local action=$1 name
-    for name in 00-header 10-help-text 50-motd-news 91-release-upgrade; do
+    for name in 00-header 10-help-text 91-release-upgrade; do
         stock_extra "$action" "$name" || return 1
     done
+    stock_news "$action"
 }
 stock_landscape() {
     stock_hook "$1" "$LANDSCAPE" "$STATE/landscape-mode" "$STATE/landscape-link" "$LANDSCAPE.linux-motd-disabled"
