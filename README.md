@@ -5,13 +5,13 @@
 Lightweight Linux resource summary for interactive SSH administrator logins.
 No external APIs at login, extra packages, or permanently running collector process.
 
-**Version 1.0.7 — compact adaptive layout, ZRAM and cached package information.** Targets Ubuntu 22.04+, CentOS Stream 9,
+**Version 1.0.8 — compact adaptive layout, ZRAM and cached package information.** Targets Ubuntu 22.04+, CentOS Stream 9,
 Debian 12+, Rocky Linux 9 and AlmaLinux 9 with Bash and systemd. Tested in a
 Debian container and with simulated mounts/installer; live SSH/systemd and
 network filesystem failure tests on target servers are still required.
 
 ```text
-Linux MOTD v1.0.7  portal  https://github.com/Maxima-Pridex/linux-motd
+Linux MOTD v1.0.8  portal  https://github.com/Maxima-Pridex/linux-motd
 
 OS: CentOS Stream 9                       Kernel: 5.14.0
 Uptime: 12d 4h 15m                        Time: 2026-12-12 13:15:00 MSK
@@ -190,8 +190,10 @@ newer candidate. APT list is the final fallback without security classification.
 DNF uses cache-only queries. CentOS Stream security counts
 are N/A. Other DNF distributions may provide security advisory counts if their
 repositories support them. Last check uses the newest valid APT update-success-stamp or update-stamp; DNF
-uses the latest completed makecache message in the journal, or the native
-last_makecache timestamp when that message is unavailable. A `~` prefix marks
+uses the latest `Metadata cache created.` message within the last 1000 entries
+of the dnf-makecache.service journal, filtered locally rather than relying on
+journalctl --grep, or the native last_makecache timestamp when no valid
+completion message is found. A `~` prefix marks
 a fallback timestamp (APT update-stamp or DNF last_makecache), not a verified
 complete refresh. Even native completion signals do not guarantee every
 repository succeeded; no new refresh is performed. Last update
@@ -200,8 +202,24 @@ DNF transaction status markers (including EE) do not exclude a successful
 automatic upgrade; detailed history confirms success and supplies its end time.
 Cache-only results may be stale even after collection. A last check older than
 two days is flagged where a timestamp is available. Missing or unsupported
-information is not represented as a verified zero. No package is installed by
-linux-motd. Ubuntu reboot marker is checked directly; DNF reboot advice depends
+information is not represented as a verified zero.
+
+Interpret update information as follows:
+
+| Display | Meaning |
+| --- | --- |
+| Date without `~` | Timestamp from a primary source |
+| Date with `~` | Approximate timestamp from a fallback source |
+| `Unknown` | Information could not be determined reliably |
+| `N/A` | Metric is not applicable or supported for this OS |
+
+During troubleshooting, check whether a primary source exists and is being
+parsed correctly whenever `~` or an unexpected `Unknown` is displayed. A
+fallback must not conceal a collector bug. These values alone do not indicate
+a package manager failure: minimal Ubuntu may legitimately use update-stamp,
+and DNF journals may be unavailable, rotated or outside the bounded search.
+Native completion timestamps are not proof that every repository succeeded.
+No package is installed by linux-motd. Ubuntu reboot marker is checked directly; DNF reboot advice depends
 on the installed needs-restarting plugin and cached collector result. With
 reboot alerts enabled, a separate warning identifies a newer installed standard
 RPM kernel-core of the same architecture when the running kernel is also in

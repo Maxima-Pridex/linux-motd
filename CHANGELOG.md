@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.8
+
+- Find DNF makecache completion timestamps by locally filtering a bounded journal excerpt, avoiding systemd 252 journalctl --grep false negatives.
+- Document fallback and unavailable update values as diagnostic hints, not package manager failures; add regression coverage.
+
 ## 1.0.7
 
 - Use native APT check timestamps and DNF makecache completion logs, with explicitly approximate fallback stamps.

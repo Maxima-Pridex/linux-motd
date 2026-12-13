@@ -141,11 +141,32 @@ touch -d "@$((now+100))" "$work/stamps/update-success-stamp"
 [[ $(apt_check_stamp "$work/stamps") == "$t1 estimate" ]]
 cat > "$work/bin/journalctl" <<'MOCK'
 #!/bin/bash
+# Reproduce systemd 252: --grep returns no entries despite matching messages.
+for arg in "$@"; do
+    [[ $arg != --grep* ]] || exit 1
+done
+[[ " $* " == *" -n 1000 "* && " $* " == *" -o short-unix "* ]] || exit 2
 printf '%s\n' "${MOCK_JOURNAL:-}"
+exit "${MOCK_JOURNAL_RC:-0}"
 MOCK
 chmod +x "$work/bin/journalctl"
 touch -d "@$t2" "$work/stamps/last_makecache"
 [[ $(MOCK_JOURNAL="$t1.456789 host dnf[123]: Metadata cache created." dnf_check_stamp "$work/stamps/last_makecache") == "$t1 native" ]]
+# Realistic mixed journal: only the latest valid completion counts, not
+# later skipped runs, systemd success messages or similar error messages.
+entries=$(printf '%s\n' \
+    "$t1.111111 host dnf[12061]: Metadata cache created." \
+    "$t2.418041 host dnf[12061]: Metadata cache created." \
+    "$((t2+1)).100000 host systemd[1]: Finished dnf makecache." \
+    "$((t2+2)).100000 host dnf[13240]: Metadata cache refreshed recently." \
+    "$((t2+3)).100000 host dnf[13241]: ERROR: Metadata cache created. Failed." \
+    "$((t2+4)).100000 host dnf[13241]: ERROR: Metadata cache created." \
+    "$((now+100)).100000 host dnf[13242]: Metadata cache created." \
+    "invalid host dnf[13243]: Metadata cache created.")
+[[ $(MOCK_JOURNAL="$entries" dnf_check_stamp "$work/stamps/last_makecache") == "$t2 native" ]]
+[[ $(MOCK_JOURNAL="$entries" dnf_check_stamp "$work/stamps/missing") == "$t2 native" ]]
+[[ $(MOCK_JOURNAL="$t1.100000 host dnf[123]: Metadata cache refreshed recently." dnf_check_stamp "$work/stamps/last_makecache") == "$t2 estimate" ]]
+[[ $(MOCK_JOURNAL="$entries" MOCK_JOURNAL_RC=1 dnf_check_stamp "$work/stamps/last_makecache") == "$t2 estimate" ]]
 [[ $(dnf_check_stamp "$work/stamps/last_makecache") == "$t2 estimate" ]]
 if dnf_check_stamp "$work/stamps/missing"; then exit 1; fi
 # Rendering an approximate date must remain compatible with the existing cache.

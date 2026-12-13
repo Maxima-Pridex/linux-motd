@@ -269,8 +269,16 @@ dnf_check_stamp() {
     now=$(date +%s) || return 1
     # A completion message is emitted after metadata synchronization; skipped
     # repositories are still possible. Do not use the timer's last activation.
-    if command -v journalctl >/dev/null && raw=$(timeout -k 1s 5s journalctl -u dnf-makecache.service --grep='^Metadata cache created\.$' -n 1 -o short-unix --no-pager --quiet 2>/dev/null); then
-        stamp=$(awk '$1 ~ /^[0-9]+\.[0-9]+$/ {sub(/\..*/, "", $1); print $1; exit}' <<< "$raw")
+    # Filter a bounded journal excerpt ourselves: systemd 252 can return no
+    # entries with --grep even when the completion message is present.
+    if command -v journalctl >/dev/null && raw=$(timeout -k 1s 5s journalctl -u dnf-makecache.service -n 1000 -o short-unix --no-pager --quiet 2>/dev/null); then
+        stamp=$(awk -v now="$now" '
+            $1 ~ /^[0-9]+\.[0-9]+$/ && /^[^[:space:]]+[[:space:]]+[^[:space:]]+[[:space:]]+[^[:space:]]+:[[:space:]]+Metadata cache created\.[[:space:]]*$/ {
+                sub(/\..*/, "", $1)
+                if ($1 > 0 && $1 <= now && $1 > best) best=$1
+            }
+            END {if (best > 0) print best}
+        ' <<< "$raw")
         if [[ $stamp =~ ^[1-9][0-9]{0,11}$ ]] && (( stamp <= now )); then
             printf '%s native\n' "$stamp"; return 0
         fi
