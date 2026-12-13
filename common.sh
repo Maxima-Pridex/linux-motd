@@ -199,3 +199,50 @@ unattended_kept_back() {
         }}
         END {if(bad) print "Unknown"; else print n}'
 }
+
+# DNF history list uses an Altered count followed by optional status markers
+# (e.g. "92 EE"). The detailed transaction result is authoritative.
+# Limit the number of lookups so collection remains within the service timeout.
+dnf_last_upgrade() {
+    local raw ids id detail stamp attempts=0
+    raw=$(timeout -k 1s 8s "$@" history list 2>/dev/null) || return 1
+    ids=$(awk -F'|' '{
+        id=$1; a=$4; b=$5
+        gsub(/[[:space:]]/,"",id); gsub(/[[:space:]]/,"",a)
+        if(id ~ /^[0-9]+$/ && (a ~ /(^|,)U(,|$)/ || a=="Upgrade") &&
+           b ~ /^[[:space:]]*[0-9]+([[:space:]]+[^[:space:]|]+)*[[:space:]]*$/) print id
+    }' <<< "$raw")
+    while IFS= read -r id; do
+        [[ -n $id ]] || continue
+        (( attempts < 3 )) || return 1
+        attempts=$((attempts+1))
+        detail=$(timeout -k 1s 4s "$@" history info "$id" 2>/dev/null) || return 1
+        grep -Eq '^Return-Code[[:space:]]*:[[:space:]]*Success[[:space:]]*$' <<< "$detail" || continue
+        stamp=$(awk '/^End time[[:space:]]*:/ {sub(/^[^:]*:[[:space:]]*/, ""); sub(/[[:space:]]*\([0-9]+ seconds?\)[[:space:]]*$/, ""); print; exit}' <<< "$detail")
+        [[ -n $stamp ]] || return 1
+        date -d "$stamp" +%s 2>/dev/null
+        return $?
+    done <<< "$ids"
+    return 1
+}
+
+# Compare standard RPM kernel-core versions of the running kernel's own arch.
+# Require the running kernel to belong to this family; skip containers and custom kernels.
+# Output version and state; a missing/ambiguous timestamp must not imply a failed boot.
+rpm_kernel_status() {
+    local running=$1 boot=$2 raw latest arch installed state=Unknown
+    [[ $running =~ ^[0-9][a-zA-Z0-9._+-]{0,126}$ ]] || return 1
+    if command -v systemd-detect-virt >/dev/null && systemd-detect-virt --container --quiet; then return 1; fi
+    arch=${running##*.}
+    raw=$(timeout -k 1s 4s rpm -q --qf '%{VERSION}-%{RELEASE}.%{ARCH} %{INSTALLTIME}\n' kernel-core 2>/dev/null) || return 1
+    awk -v r="$running" '$1==r {found=1} END{exit !found}' <<< "$raw" || return 1
+    latest=$(awk -v arch="$arch" '$1 ~ /^[0-9][a-zA-Z0-9._+-]*$/ {n=split($1,a,"."); if(a[n]==arch)print $1}' <<< "$raw" | LC_ALL=C sort -V | tail -n 1)
+    [[ $latest =~ ^[0-9][a-zA-Z0-9._+-]{0,126}$ ]] || return 1
+    if [[ $latest == "$running" ]]; then printf 'N/A none\n'; return 0; fi
+    installed=$(awk -v r="$latest" '$1==r {if(++n==1)stamp=$2} END{if(n==1)print stamp}' <<< "$raw")
+    if [[ $boot =~ ^[1-9][0-9]{0,11}$ && $installed =~ ^[1-9][0-9]{0,11}$ ]]; then
+        if (( installed > boot )); then state=pending
+        elif (( installed < boot )); then state=not-running; fi
+    fi
+    printf '%s %s\n' "$latest" "$state"
+}

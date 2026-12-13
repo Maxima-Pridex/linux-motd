@@ -21,7 +21,7 @@ session open throughout login tests.
    Verify the full URL fits on the title line when possible, shared second column,
    inline CPU/Load, ZRAM details and long mount paths on wider terminals, and
    graceful wrapping on narrower terminals. Check CPU topology on bare metal
-   and vCPU reporting inside a VM. Upgrade v1.0.0, v1.0.1 or v1.0.2 to v1.0.4 with custom settings. Verify actual
+   and vCPU reporting inside a VM. Upgrade v1.0.0, v1.0.1 or v1.0.2 to v1.0.5 with custom settings. Verify actual
    SSH terminal width (without exporting COLUMNS), legacy link migration,
    both run-parts modes, and empty ZRAM without a compression ratio.
 5. Mount WebDAV, CIFS and NFS test shares. Verify cache appears, disappears from
@@ -45,3 +45,5 @@ session open throughout login tests.
 Measure login summary runtime with `time /opt/linux-motd/linux-motd.sh`
 on both VMs, with healthy and unavailable network mounts. Target <1 second on
 healthy servers. Record observed timings and any deviations.
+
+- On DNF hosts, verify a successful automatic transaction with `EE` in the Altered column reports its end time as Last update. Verify an older running standard kernel-core with a newer installed version produces a pending-reboot warning if installed since boot, or a not-running-after-reboot warning if installed before boot. Verify the warning clears after booting the latest kernel; verify ordinary reboot advice without a newer kernel and the neutral fallback when timing is unknown.

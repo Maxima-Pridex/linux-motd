@@ -5,13 +5,13 @@
 Lightweight Linux resource summary for interactive SSH administrator logins.
 No external APIs at login, extra packages, or permanently running collector process.
 
-**Version 1.0.4 — compact adaptive layout, ZRAM and cached package information.** Targets Ubuntu 22.04+, CentOS Stream 9,
+**Version 1.0.5 — compact adaptive layout, ZRAM and cached package information.** Targets Ubuntu 22.04+, CentOS Stream 9,
 Debian 12+, Rocky Linux 9 and AlmaLinux 9 with Bash and systemd. Tested in a
 Debian container and with simulated mounts/installer; live SSH/systemd and
 network filesystem failure tests on target servers are still required.
 
 ```text
-Linux MOTD v1.0.3  portal  https://github.com/Maxima-Pridex/linux-motd
+Linux MOTD v1.0.5  portal  https://github.com/Maxima-Pridex/linux-motd
 
 OS: CentOS Stream 9                       Kernel: 5.14.0
 Uptime: 12d 4h 15m                        Time: 2026-12-12 13:15:00 MSK
@@ -185,11 +185,25 @@ are N/A. Other DNF distributions may provide security advisory counts if their
 repositories support them. Last check uses the APT successful-refresh stamp
 when present; DNF has no portable equivalent and reports Unknown. Last update
 uses completed upgrade transactions from available APT logs or DNF history.
+DNF transaction status markers (including EE) do not exclude a successful
+automatic upgrade; detailed history confirms success and supplies its end time.
 Cache-only results may be stale even after collection. APT metadata older than
 two days is flagged where the stamp is available. Missing or unsupported
 information is not represented as a verified zero. No package is installed by
 linux-motd. Ubuntu reboot marker is checked directly; DNF reboot advice depends
-on the installed needs-restarting plugin and cached collector result.
+on the installed needs-restarting plugin and cached collector result. With
+reboot alerts enabled, a separate warning identifies a newer installed standard
+RPM kernel-core of the same architecture when the running kernel is also in
+that package family, even if needs-restarting does not request a reboot.
+The collector compares the kernel package installation time with the current
+boot time: it distinguishes a reboot pending with a new kernel from a newer
+kernel not running after reboot. When no newer kernel is installed and reboot
+advice is positive, it reports a reboot required without a new kernel.
+If timing is unknown, it reports only that the newer kernel is not running;
+if kernel detection is unsupported, ordinary reboot advice remains unchanged.
+An older kernel after reboot does not establish that a boot attempt failed.
+The check does not change the bootloader or infer versions for custom kernels
+or containers.
 On Ubuntu the collector counts unique packages in `/var/lib/unattended-upgrades/kept-back`,
 excluding explicit `apt-mark showhold` entries. Remaining packages are reported as
 held back, not necessarily failed. An unreadable list or failed hold query is

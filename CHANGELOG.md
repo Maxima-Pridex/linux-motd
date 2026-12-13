@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.5
+
+- Recognize DNF automatic upgrade transactions with status markers in the Altered column; verify success and use the transaction end time.
+- Warn when a newer standard RPM kernel-core is installed for the running kernel family, independently of needs-restarting; distinguish a pending reboot from an older kernel still running after reboot, and ordinary reboot advice without a newer kernel when verified. Keep package queries in the background and accept older update cache formats.
+
 ## 1.0.4
 
 - Report unattended-upgrades kept-back packages in System alerts using the background update cache; exclude explicit APT holds and distinguish unknown results.

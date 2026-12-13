@@ -244,12 +244,12 @@ if (( SHOW_IP )); then
 fi
 render_resources
 (( shown )) || printf '  No supported filesystems found.\n'
-reboot=Unknown; kept_back=N/A
+reboot=Unknown; kept_back=N/A; newer_kernel=N/A; kernel_state=Unknown
 if (( SHOW_UPDATES )); then
     section 'System updates'
     collected=0; available=Unknown; security=Unknown; checked=Unknown; updated=Unknown
     if [[ -r $CACHE_ROOT/updates.cache ]]; then
-        IFS=$'\t' read -r collected available security checked updated reboot kept_back < "$CACHE_ROOT/updates.cache" || :
+        IFS=$'\t' read -r collected available security checked updated reboot kept_back newer_kernel kernel_state < "$CACHE_ROOT/updates.cache" || :
         for k in collected available security checked updated kept_back; do [[ ${!k} =~ ^([0-9]{1,12}|Unknown|N/A)$ ]] || printf -v "$k" Unknown; done
     fi
     fmt_date() { if [[ $1 =~ ^[0-9]+$ && $1 != 0 ]]; then date -d "@$1" '+%Y-%m-%d %H:%M' 2>/dev/null || echo Unknown; else printf '%s' "$1"; fi; }
@@ -273,7 +273,21 @@ if (( SHOW_UPDATES )); then
         alerts+=('Unattended-upgrades held-back status unknown')
     fi
 fi
-if (( SHOW_REBOOT_REQUIRED )) && { [[ -e /run/reboot-required ]] || [[ $reboot == Yes ]]; }; then alerts+=('System reboot required'); fi
+if (( SHOW_REBOOT_REQUIRED )); then
+    if [[ $newer_kernel =~ ^[0-9][a-zA-Z0-9._+-]{0,126}$ && $newer_kernel != "$(uname -r)" ]]; then
+        case $kernel_state in
+            pending) alerts+=("System reboot required with new kernel: $newer_kernel");;
+            not-running) alerts+=("Newer kernel not running after reboot: $newer_kernel");;
+            *) alerts+=("Newer kernel installed but not running: $newer_kernel");;
+        esac
+    elif [[ -e /run/reboot-required ]] || [[ $reboot == Yes ]]; then
+        if [[ $newer_kernel == N/A && $kernel_state == none ]]; then
+            alerts+=('System reboot required without a new kernel')
+        else
+            alerts+=('System reboot required')
+        fi
+    fi
+fi
 failed=()
 if (( SHOW_FAILED_SERVICES )) && command -v systemctl >/dev/null; then
     if raw=$(timeout -k 1s 1s systemctl --no-pager --no-legend --plain --type=service --state=failed list-units 2>/dev/null); then
