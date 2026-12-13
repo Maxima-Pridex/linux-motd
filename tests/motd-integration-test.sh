@@ -155,6 +155,15 @@ rm "$STATE/motd-news-enabled-original"
 printf 'ENABLED=1\nENABLED=0\n' > "$NEWS_CONFIG"
 stock_news disable 2>/dev/null
 [[ ! -e $STATE/motd-news-enabled-original ]]
+# Minimal Ubuntu images may not have a news configuration at all.
+rm -f "$NEWS_CONFIG"
+stock_extra disable 50-motd-news
+news_failed=1; news_status=203
+stock_news disable > "$work/news-info" 2> "$work/news-stderr"
+grep -Fq 'INFO: Ubuntu MOTD news configuration absent' "$work/news-info"
+[[ ! -s $work/news-stderr && ! -e $NEWS_CONFIG && -x $MOTD_HOOK_DIR/50-motd-news && $news_failed == 0 ]]
+stock_news restore
+[[ ! -e $NEWS_CONFIG ]]
 printf 'PASS: native Ubuntu news setting, legacy hook repair, specific failed-state reset, original settings and manual edits preserved.\n'
 unset -f systemctl
 printf 'PASS: Ubuntu presentation disable/restore, prior disabled state, package re-enable, and preservation of notices.\n'

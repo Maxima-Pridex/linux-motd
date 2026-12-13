@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.7
+
+- Use native APT check timestamps and DNF makecache completion logs, with explicitly approximate fallback stamps.
+- Count local security updates on minimal Ubuntu and Debian when python3-apt is already installed.
+- Treat a missing Ubuntu MOTD news configuration as informational during legacy hook migration.
+
 ## 1.0.6
 
 - Disable Ubuntu MOTD news through its native ENABLED setting instead of removing executable permissions. Preserve timers, restore legacy hook state and clear its old 203/EXEC failure. Restore the original configuration line on uninstall only if the managed line is unchanged.

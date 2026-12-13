@@ -209,7 +209,7 @@ if (( SHOW_UPDATES )); then
     for field in 'Last update: 0000-00-00 00:00' 'Security: 000000000000'; do
         (( ${#field} > right_need )) && right_need=${#field}
     done
-    update_labels=('Last check: 0000-00-00 00:00' 'Available: 000000000000')
+    update_labels=('Last check: ~0000-00-00 00:00' 'Available: 000000000000')
 fi
 uw=4; tw=5; fw=4
 for i in "${!labels[@]}"; do
@@ -247,9 +247,9 @@ render_resources
 reboot=Unknown; kept_back=N/A; newer_kernel=N/A; kernel_state=Unknown
 if (( SHOW_UPDATES )); then
     section 'System updates'
-    collected=0; available=Unknown; security=Unknown; checked=Unknown; updated=Unknown
+    collected=0; available=Unknown; security=Unknown; checked=Unknown; updated=Unknown; check_source=Unknown
     if [[ -r $CACHE_ROOT/updates.cache ]]; then
-        IFS=$'\t' read -r collected available security checked updated reboot kept_back newer_kernel kernel_state < "$CACHE_ROOT/updates.cache" || :
+        IFS=$'\t' read -r collected available security checked updated reboot kept_back newer_kernel kernel_state check_source < "$CACHE_ROOT/updates.cache" || :
         for k in collected available security checked updated kept_back; do [[ ${!k} =~ ^([0-9]{1,12}|Unknown|N/A)$ ]] || printf -v "$k" Unknown; done
     fi
     fmt_date() { if [[ $1 =~ ^[0-9]+$ && $1 != 0 ]]; then date -d "@$1" '+%Y-%m-%d %H:%M' 2>/dev/null || echo Unknown; else printf '%s' "$1"; fi; }
@@ -259,11 +259,13 @@ if (( SHOW_UPDATES )); then
     if (( ${#left}+2 <= second_col && second_col+${#right} <= cols )); then
         printf 'Available: %s%s%s%*sSecurity: %s%s%s\n' "$ac" "$available" "$RESET" "$((second_col-${#left}))" '' "$sc" "$security" "$RESET"
     else printf 'Available: %s%s%s\nSecurity: %s%s%s\n' "$ac" "$available" "$RESET" "$sc" "$security" "$RESET"; fi
-    pair "Last check: $(fmt_date "$checked")" "Last update: $(fmt_date "$updated")"
+    check_display=$(fmt_date "$checked")
+    if [[ $check_source == estimate && $checked =~ ^[1-9][0-9]{0,11}$ ]]; then check_display="~$check_display"; fi
+    pair "Last check: $check_display" "Last update: $(fmt_date "$updated")"
     if [[ $collected =~ ^[0-9]+$ ]] && (( collected > 0 )); then
         if (( now-collected > UPDATE_CHECK_INTERVAL*2+60 )); then printf '%s  Cached data stale%s\n' "$YELLOW" "$RESET"; fi
     else printf '  Pending collection / no cached data\n'; fi
-    if [[ $checked =~ ^[0-9]+$ ]] && (( now-checked > 172800 )); then printf '%s  Package metadata older than 2 days%s\n' "$YELLOW" "$RESET"; fi
+    if [[ $checked =~ ^[0-9]+$ ]] && (( now-checked > 172800 )); then printf '%s  Last package check older than 2 days%s\n' "$YELLOW" "$RESET"; fi
 fi
 alerts=()
 if (( SHOW_UPDATES )); then

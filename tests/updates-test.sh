@@ -128,3 +128,64 @@ sed -i 's/^SHOW_REBOOT_REQUIRED=1$/SHOW_REBOOT_REQUIRED=0/' "$work/render/config
 render Yes "$k" pending
 ! grep -Eq '^WARNING: (System reboot required|Newer kernel)' "$work/result"
 printf 'PASS: DNF timestamp, all reboot states, old caches and disabled alerts.\n'
+
+# Native dates: missing, future, most recent, and completed journal vs estimate.
+mkdir "$work/stamps"
+now=$(date +%s); t1=$((now-300)); t2=$((now-100))
+if apt_check_stamp "$work/stamps"; then exit 1; fi
+touch -d "@$t1" "$work/stamps/update-stamp"
+[[ $(apt_check_stamp "$work/stamps") == "$t1 estimate" ]]
+touch -d "@$t2" "$work/stamps/update-success-stamp"
+[[ $(apt_check_stamp "$work/stamps") == "$t2 native" ]]
+touch -d "@$((now+100))" "$work/stamps/update-success-stamp"
+[[ $(apt_check_stamp "$work/stamps") == "$t1 estimate" ]]
+cat > "$work/bin/journalctl" <<'MOCK'
+#!/bin/bash
+printf '%s\n' "${MOCK_JOURNAL:-}"
+MOCK
+chmod +x "$work/bin/journalctl"
+touch -d "@$t2" "$work/stamps/last_makecache"
+[[ $(MOCK_JOURNAL="$t1.456789 host dnf[123]: Metadata cache created." dnf_check_stamp "$work/stamps/last_makecache") == "$t1 native" ]]
+[[ $(dnf_check_stamp "$work/stamps/last_makecache") == "$t2 estimate" ]]
+if dnf_check_stamp "$work/stamps/missing"; then exit 1; fi
+# Rendering an approximate date must remain compatible with the existing cache.
+printf '%s\t0\tN/A\t%s\t%s\tNo\tN/A\tN/A\tnone\testimate\n' "$now" "$t1" "$stamp" > "$cache"
+COLUMNS=120 bash "$work/render/linux-motd.sh" > "$work/result"
+grep -Fq "Last check: ~$(date -d "@$t1" '+%Y-%m-%d %H:%M')" "$work/result"
+printf 'PASS: native APT dates, DNF completion/fallback, and approximate cache display.\n'
+mkdir -p "$work/py/apt/progress"
+cat > "$work/py/apt_pkg.py" <<'PY'
+from types import SimpleNamespace as S
+import os
+class Config:
+    def set(self, *args): pass
+config = Config()
+def init_config(): pass
+def init_system(): pass
+def version_compare(a,b): return (int(a)>int(b))-(int(a)<int(b))
+class Cache:
+    def __init__(self, *args):
+        self.file_list = [] if os.getenv('NO_SEC') else [S(origin='Ubuntu', archive='resolute-security', codename='resolute')]
+PY
+cat > "$work/py/apt/__init__.py" <<'PY'
+from types import SimpleNamespace as S
+import os
+secure = S(trusted=True, origin='Ubuntu', archive='resolute-security')
+normal = S(trusted=True, origin='Ubuntu', archive='resolute-updates')
+unsafe = S(trusted=False, origin='Ubuntu', archive='resolute-security')
+def v(n, *o): return S(version=str(n), origins=o)
+def p(versions, installed=1, candidate=3):
+    return S(is_installed=True, is_upgradable=True, installed=v(installed), candidate=v(candidate), versions=versions)
+class Cache:
+    def __init__(self, memonly=False): assert memonly
+    def __iter__(self):
+        if os.getenv('NO_UPDATES'): return iter([])
+        return iter([p([v(3,normal),v(2,secure)]), p([v(3,normal),v(2,unsafe)]), p([v(3,normal),v(1,secure)]), p([v(3,normal),v(4,secure)])])
+PY
+printf 'class OpProgress: pass\n' > "$work/py/apt/progress/base.py"
+touch "$work/py/apt/progress/__init__.py"
+[[ $(PYTHONPATH="$work/py" apt_local_counts ubuntu resolute) == '4;1' ]]
+[[ $(NO_SEC=1 PYTHONPATH="$work/py" apt_local_counts ubuntu resolute) == '4;Unknown' ]]
+[[ $(NO_UPDATES=1 PYTHONPATH="$work/py" apt_local_counts ubuntu resolute) == '0;0' ]]
+if apt_local_counts ubuntu resolute "$work/no-python"; then exit 1; fi
+printf 'PASS: local Python APT fallback, superseded security updates, trusted origin, absent indexes and zero updates.\n'

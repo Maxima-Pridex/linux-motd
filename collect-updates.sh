@@ -9,7 +9,7 @@ load_config "$BASE/config.conf"
 (( SHOW_UPDATES )) || exit 0
 umask 022
 install -d -m 0755 "$CACHE_ROOT" || exit 1
-available=Unknown security=Unknown checked=Unknown updated=Unknown reboot=Unknown kept_back=N/A newer_kernel=N/A kernel_state=Unknown
+available=Unknown security=Unknown checked=Unknown updated=Unknown reboot=Unknown kept_back=N/A newer_kernel=N/A kernel_state=Unknown check_source=Unknown
 os_id=$(awk -F= '$1=="ID" {gsub(/"/,"",$2);print $2;exit}' /etc/os-release)
 if [[ $os_id == ubuntu ]]; then
     kept_back=$(unattended_kept_back /var/lib/unattended-upgrades/kept-back)
@@ -19,15 +19,19 @@ if command -v apt-get >/dev/null && [[ -d /var/lib/apt/lists ]]; then
         if raw=$(timeout -k 2s 20s /usr/lib/update-notifier/apt-check 2>&1) && [[ $raw =~ ^([0-9]+)\;([0-9]+)$ ]]; then
             available=${BASH_REMATCH[1]}; security=${BASH_REMATCH[2]}
         fi
-    elif command -v apt >/dev/null; then
+    fi
+    if [[ $available == Unknown ]]; then
+        codename=$(awk -F= '$1=="VERSION_CODENAME" {gsub(/"/,"",$2);print $2;exit}' /etc/os-release)
+        if raw=$(apt_local_counts "$os_id" "$codename" 2>/dev/null) && [[ $raw =~ ^([0-9]+)\;([0-9]+|Unknown)$ ]]; then
+            available=${BASH_REMATCH[1]}; security=${BASH_REMATCH[2]}
+        fi
+    fi
+    if [[ $available == Unknown ]] && command -v apt >/dev/null; then
         if raw=$(timeout -k 2s 20s apt list --upgradable 2>/dev/null); then
             available=$(awk '/\[upgradable from:/ {n++} END{print n+0}' <<< "$raw")
         fi
     fi
-    # No success stamp means we cannot establish the last successful refresh.
-    if [[ -f /var/lib/apt/periodic/update-success-stamp ]]; then
-        checked=$(stat -c %Y /var/lib/apt/periodic/update-success-stamp 2>/dev/null || echo Unknown)
-    fi
+    read -r checked check_source <<< "$(apt_check_stamp || echo 'Unknown Unknown')"
     # Only completed transactions containing Upgrade entries, including rotated logs.
     if command -v zcat >/dev/null; then
         shopt -s nullglob
@@ -49,7 +53,7 @@ elif command -v dnf >/dev/null; then
         fi
     fi
     [[ $os_id != centos ]] || { if grep -qi Stream /etc/os-release; then security=N/A; fi; }
-    # DNF has no portable successful-refresh stamp; do not pretend cache mtimes prove success.
+    read -r checked check_source <<< "$(dnf_check_stamp || echo 'Unknown Unknown')"
     updated=$(dnf_last_upgrade "${dnf_local[@]}" || echo Unknown)
     if (( SHOW_REBOOT_REQUIRED )); then
         rc=0; raw=$(timeout -k 1s 8s "${dnf_local[@]}" needs-restarting -r 2>/dev/null) || rc=$?
@@ -67,5 +71,5 @@ if [[ $available =~ ^[0-9]+$ && $os_id =~ ^(ubuntu|debian|linuxmint)$ ]] && ! co
 for v in available security checked updated kept_back; do [[ ${!v} =~ ^([0-9]{1,12}|Unknown|N/A)$ ]] || printf -v "$v" Unknown; done
 tmp=$(mktemp "$CACHE_ROOT/.updates.XXXXXX") || exit 1
 trap 'rm -f -- "$tmp"' EXIT
-printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$(date +%s)" "$available" "$security" "$checked" "$updated" "$reboot" "$kept_back" "$newer_kernel" "$kernel_state" > "$tmp"
+printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$(date +%s)" "$available" "$security" "$checked" "$updated" "$reboot" "$kept_back" "$newer_kernel" "$kernel_state" "$check_source" > "$tmp"
 chmod 0644 "$tmp" && mv -fT -- "$tmp" "$CACHE_ROOT/updates.cache"

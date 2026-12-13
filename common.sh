@@ -246,3 +246,87 @@ rpm_kernel_status() {
     fi
     printf '%s %s\n' "$latest" "$state"
 }
+
+
+# Native stamps survive reboot. A fallback is explicitly an estimate, not proof
+# of a complete successful refresh of every enabled repository.
+apt_check_stamp() {
+    local dir=${1:-/var/lib/apt/periodic} name stamp best=0 source=Unknown now
+    now=$(date +%s) || return 1
+    for name in update-success-stamp update-stamp; do
+        [[ -f $dir/$name ]] || continue
+        stamp=$(stat -c %Y -- "$dir/$name" 2>/dev/null) || continue
+        [[ $stamp =~ ^[1-9][0-9]{0,11}$ ]] && (( stamp <= now && stamp > best )) || continue
+        best=$stamp
+        if [[ $name == update-success-stamp ]]; then source=native; else source=estimate; fi
+    done
+    (( best > 0 )) || return 1
+    printf '%s %s\n' "$best" "$source"
+}
+
+dnf_check_stamp() {
+    local file=${1:-/var/cache/dnf/last_makecache} raw stamp now
+    now=$(date +%s) || return 1
+    # A completion message is emitted after metadata synchronization; skipped
+    # repositories are still possible. Do not use the timer's last activation.
+    if command -v journalctl >/dev/null && raw=$(timeout -k 1s 5s journalctl -u dnf-makecache.service --grep='^Metadata cache created\.$' -n 1 -o short-unix --no-pager --quiet 2>/dev/null); then
+        stamp=$(awk '$1 ~ /^[0-9]+\.[0-9]+$/ {sub(/\..*/, "", $1); print $1; exit}' <<< "$raw")
+        if [[ $stamp =~ ^[1-9][0-9]{0,11}$ ]] && (( stamp <= now )); then
+            printf '%s native\n' "$stamp"; return 0
+        fi
+    fi
+    # DNF4 can set last_makecache before synchronization completes.
+    [[ -f $file ]] || return 1
+    stamp=$(stat -c %Y -- "$file" 2>/dev/null) || return 1
+    [[ $stamp =~ ^[1-9][0-9]{0,11}$ ]] && (( stamp <= now )) || return 1
+    printf '%s estimate\n' "$stamp"
+}
+
+# Read APT's local policy/cache only. No update, commit or marking packages.
+# Count upgradable installed packages; a security version may be superseded
+# by a newer version in -updates. Restrict classification to trusted OS pockets.
+apt_local_counts() {
+    local os=$1 codename=$2 interpreter=${3:-/usr/bin/python3}
+    [[ $os == ubuntu || $os == debian ]] || return 1
+    [[ $codename =~ ^[a-z][a-z0-9-]*$ && -x $interpreter ]] || return 1
+    timeout -k 2s 20s "$interpreter" - "$os" "$codename" <<'PYAPT'
+import sys
+import apt
+import apt_pkg
+from apt.progress.base import OpProgress
+os_id, codename = sys.argv[1:]
+if os_id == 'ubuntu':
+    pockets = {('Ubuntu', codename + '-security'),
+               ('UbuntuESM', codename + '-infra-security'),
+               ('UbuntuESMApps', codename + '-apps-security')}
+else:
+    pockets = {('Debian', codename + '-security'),
+               ('Debian-Security', codename + '-security')}
+apt_pkg.init_config()
+apt_pkg.init_system()
+apt_pkg.config.set("Dir::Cache::pkgcache", "")
+apt_pkg.config.set("Dir::Cache::srcpkgcache", "")
+cache = apt.Cache(memonly=True)
+# Security metadata may be absent, especially on minimal or custom images.
+# Use the public apt_pkg cache file list to recognize the local security index.
+files = apt_pkg.Cache(OpProgress()).file_list
+has_security = any((f.origin, getattr(f, 'codename', '')) in pockets or
+                   (f.origin, f.archive) in pockets for f in files)
+available = security = 0
+for pkg in cache:
+    if not pkg.is_installed or not pkg.is_upgradable or pkg.candidate is None:
+        continue
+    available += 1
+    for version in pkg.versions:
+        if apt_pkg.version_compare(version.version, pkg.installed.version) <= 0:
+            continue
+        if apt_pkg.version_compare(version.version, pkg.candidate.version) > 0:
+            continue
+        if any(o.trusted and ((o.origin, o.archive) in pockets or
+                              (o.origin, getattr(o, 'codename', '')) in pockets)
+               for o in version.origins):
+            security += 1
+            break
+print(f'{available};{security if has_security or available == 0 else "Unknown"}')
+PYAPT
+}

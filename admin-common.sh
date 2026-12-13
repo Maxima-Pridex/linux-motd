@@ -214,7 +214,7 @@ stock_news() {
                 fi
             fi
         elif (( legacy )); then
-            echo 'WARNING: Ubuntu MOTD news configuration missing; restoring the executable hook only.' >&2
+            echo 'INFO: Ubuntu MOTD news configuration absent; restoring the executable hook only.'
         fi
         # Migrate installations <= 1.0.5 even if the configuration is unusual.
         stock_extra restore 50-motd-news || return 1
