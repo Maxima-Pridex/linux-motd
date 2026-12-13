@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.9
+
+- Treat both valid APT update stamps as primary completion timestamps, including minimal installations without update-notifier-common. Select the newest valid stamp without an approximation prefix; keep DNF fallback behavior unchanged.
+- Clarify timestamp semantics and limitations in both READMEs; extend regression tests.
+
 ## 1.0.8
 
 - Find DNF makecache completion timestamps by locally filtering a bounded journal excerpt, avoiding systemd 252 journalctl --grep false negatives.

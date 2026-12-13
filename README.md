@@ -189,13 +189,12 @@ trusted OS security pockets, including older security versions superseded by a
 newer candidate. APT list is the final fallback without security classification.
 DNF uses cache-only queries. CentOS Stream security counts
 are N/A. Other DNF distributions may provide security advisory counts if their
-repositories support them. Last check uses the newest valid APT update-success-stamp or update-stamp; DNF
+repositories support them. Last check uses the newest valid APT `update-success-stamp` or `update-stamp`, both primary sources. The former is written by a success hook when installed; the latter is written after a successful periodic `apt-get update`. Manual checks may not update the periodic stamp. DNF
 uses the latest `Metadata cache created.` message within the last 1000 entries
 of the dnf-makecache.service journal, filtered locally rather than relying on
 journalctl --grep, or the native last_makecache timestamp when no valid
 completion message is found. A `~` prefix marks
-a fallback timestamp (APT update-stamp or DNF last_makecache), not a verified
-complete refresh. Even native completion signals do not guarantee every
+a fallback DNF `last_makecache` timestamp, not a confirmed completion. Even native completion signals do not guarantee every
 repository succeeded; no new refresh is performed. Last update
 uses completed upgrade transactions from available APT logs or DNF history.
 DNF transaction status markers (including EE) do not exclude a successful
@@ -216,8 +215,8 @@ Interpret update information as follows:
 During troubleshooting, check whether a primary source exists and is being
 parsed correctly whenever `~` or an unexpected `Unknown` is displayed. A
 fallback must not conceal a collector bug. These values alone do not indicate
-a package manager failure: minimal Ubuntu may legitimately use update-stamp,
-and DNF journals may be unavailable, rotated or outside the bounded search.
+a package manager failure: DNF journals may be unavailable, rotated or outside
+the bounded search. Minimal Ubuntu can use `update-stamp` without `~`.
 Native completion timestamps are not proof that every repository succeeded.
 No package is installed by linux-motd. Ubuntu reboot marker is checked directly; DNF reboot advice depends
 on the installed needs-restarting plugin and cached collector result. With

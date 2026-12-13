@@ -134,11 +134,22 @@ mkdir "$work/stamps"
 now=$(date +%s); t1=$((now-300)); t2=$((now-100))
 if apt_check_stamp "$work/stamps"; then exit 1; fi
 touch -d "@$t1" "$work/stamps/update-stamp"
-[[ $(apt_check_stamp "$work/stamps") == "$t1 estimate" ]]
+[[ $(apt_check_stamp "$work/stamps") == "$t1 native" ]]
 touch -d "@$t2" "$work/stamps/update-success-stamp"
 [[ $(apt_check_stamp "$work/stamps") == "$t2 native" ]]
+# Both files exist: prefer the newest periodic stamp (cloud scenario).
+touch -d "@$t1" "$work/stamps/update-success-stamp"
+touch -d "@$t2" "$work/stamps/update-stamp"
+[[ $(apt_check_stamp "$work/stamps") == "$t2 native" ]]
+# Success hook alone (manual update or no periodic stamp).
+rm "$work/stamps/update-stamp"
+[[ $(apt_check_stamp "$work/stamps") == "$t1 native" ]]
+touch -d "@$t1" "$work/stamps/update-stamp"
 touch -d "@$((now+100))" "$work/stamps/update-success-stamp"
-[[ $(apt_check_stamp "$work/stamps") == "$t1 estimate" ]]
+[[ $(apt_check_stamp "$work/stamps") == "$t1 native" ]]
+# Neither stamp is valid: fail rather than report a future date.
+touch -d "@$((now+100))" "$work/stamps/update-stamp"
+if apt_check_stamp "$work/stamps"; then exit 1; fi
 cat > "$work/bin/journalctl" <<'MOCK'
 #!/bin/bash
 # Reproduce systemd 252: --grep returns no entries despite matching messages.
@@ -169,6 +180,10 @@ entries=$(printf '%s\n' \
 [[ $(MOCK_JOURNAL="$entries" MOCK_JOURNAL_RC=1 dnf_check_stamp "$work/stamps/last_makecache") == "$t2 estimate" ]]
 [[ $(dnf_check_stamp "$work/stamps/last_makecache") == "$t2 estimate" ]]
 if dnf_check_stamp "$work/stamps/missing"; then exit 1; fi
+# Primary APT completion date must render without an approximation prefix.
+printf '%s\t0\t0\t%s\t%s\tNo\tN/A\tN/A\tnone\tnative\n' "$now" "$t1" "$stamp" > "$cache"
+COLUMNS=120 bash "$work/render/linux-motd.sh" > "$work/result"
+grep -Fq "Last check: $(date -d "@$t1" '+%Y-%m-%d %H:%M')" "$work/result"
 # Rendering an approximate date must remain compatible with the existing cache.
 printf '%s\t0\tN/A\t%s\t%s\tNo\tN/A\tN/A\tnone\testimate\n' "$now" "$t1" "$stamp" > "$cache"
 COLUMNS=120 bash "$work/render/linux-motd.sh" > "$work/result"

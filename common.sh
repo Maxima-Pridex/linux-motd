@@ -248,20 +248,19 @@ rpm_kernel_status() {
 }
 
 
-# Native stamps survive reboot. A fallback is explicitly an estimate, not proof
-# of a complete successful refresh of every enabled repository.
+# Both APT stamps record completion signals and survive reboot. Neither
+# proves a complete successful refresh of every enabled repository.
 apt_check_stamp() {
-    local dir=${1:-/var/lib/apt/periodic} name stamp best=0 source=Unknown now
+    local dir=${1:-/var/lib/apt/periodic} name stamp best=0 now
     now=$(date +%s) || return 1
     for name in update-success-stamp update-stamp; do
         [[ -f $dir/$name ]] || continue
         stamp=$(stat -c %Y -- "$dir/$name" 2>/dev/null) || continue
         [[ $stamp =~ ^[1-9][0-9]{0,11}$ ]] && (( stamp <= now && stamp > best )) || continue
         best=$stamp
-        if [[ $name == update-success-stamp ]]; then source=native; else source=estimate; fi
     done
     (( best > 0 )) || return 1
-    printf '%s %s\n' "$best" "$source"
+    printf '%s native\n' "$best"
 }
 
 dnf_check_stamp() {
