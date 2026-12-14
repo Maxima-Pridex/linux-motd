@@ -262,6 +262,7 @@ if (( SHOW_UPDATES )); then
     check_display=$(fmt_date "$checked")
     if [[ $check_source == estimate && $checked =~ ^[1-9][0-9]{0,11}$ ]]; then check_display="~$check_display"; fi
     pair "Last check: $check_display" "Last update: $(fmt_date "$updated")"
+    motd_wrap_line "$cols" "Auto update: $(motd_update_schedule)"
     if [[ $collected =~ ^[0-9]+$ ]] && (( collected > 0 )); then
         if (( now-collected > UPDATE_CHECK_INTERVAL*2+60 )); then printf '%s  Cached data stale%s\n' "$YELLOW" "$RESET"; fi
     else printf '  Pending collection / no cached data\n'; fi
@@ -276,13 +277,15 @@ if (( SHOW_UPDATES )); then
     fi
 fi
 if (( SHOW_REBOOT_REQUIRED )); then
+    scheduled_reboot=$(motd_scheduled_reboot) || scheduled_reboot=
+    if [[ -n $scheduled_reboot ]]; then alerts+=("System reboot scheduled for $scheduled_reboot"); fi
     if [[ $newer_kernel =~ ^[0-9][a-zA-Z0-9._+-]{0,126}$ && $newer_kernel != "$(uname -r)" ]]; then
         case $kernel_state in
-            pending) alerts+=("System reboot required with new kernel: $newer_kernel");;
+            pending) [[ -n $scheduled_reboot ]] || alerts+=("System reboot required with new kernel: $newer_kernel");;
             not-running) alerts+=("Newer kernel not running after reboot: $newer_kernel");;
-            *) alerts+=("Newer kernel installed but not running: $newer_kernel");;
+            *) [[ -n $scheduled_reboot ]] || alerts+=("Newer kernel installed but not running: $newer_kernel");;
         esac
-    elif [[ -e /run/reboot-required ]] || [[ $reboot == Yes ]]; then
+    elif [[ -z $scheduled_reboot ]] && { [[ -e /run/reboot-required ]] || [[ $reboot == Yes ]]; }; then
         if [[ $newer_kernel == N/A && $kernel_state == none ]]; then
             alerts+=('System reboot required without a new kernel')
         else
@@ -299,7 +302,9 @@ fi
 if (( ${#warns[@]} || ${#alerts[@]} || ${#failed[@]} )); then
     section 'System alerts'
     for entry in "${warns[@]}"; do IFS='|' read -r label p what <<< "$entry"; warning "$label" "$p" "$what"; done
-    for alert in "${alerts[@]}"; do printf '%sWARNING: %s%s\n' "$YELLOW" "$alert" "$RESET"; done
+    for alert in "${alerts[@]}"; do
+        printf '%s%s%s\n' "$YELLOW" "$(motd_wrap_line "$cols" "WARNING: $alert")" "$RESET"
+    done
     for unit in "${failed[@]}"; do printf '%sFAILED: %s%s\n' "$RED" "$unit" "$RESET"; done
 fi
 printf '\n'

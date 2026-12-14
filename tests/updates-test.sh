@@ -91,7 +91,11 @@ cat > "$work/bin/uname" <<'MOCK'
 #!/usr/bin/env bash
 if [[ ${1:-} == -r ]]; then echo 5.14.0-539.el9.x86_64; else exec /usr/bin/uname "$@"; fi
 MOCK
-chmod +x "$work/bin/uname"
+cat > "$work/bin/busctl" <<'MOCK'
+#!/usr/bin/env bash
+printf '%s\n' "${MOCK_SCHEDULED_SHUTDOWN:-(st) \"\" 0}"
+MOCK
+chmod +x "$work/bin/uname" "$work/bin/busctl"
 render() {
     printf '%s\t0\tN/A\tUnknown\t%s\t%s\tN/A\t%s\t%s\n' "$(date +%s)" "$stamp" "$1" "$2" "$3" > "$cache"
     COLUMNS=120 bash "$work/render/linux-motd.sh" > "$work/result"
@@ -113,6 +117,13 @@ render No N/A none
 ! grep -Eq '^WARNING: (System reboot required|Newer kernel)' "$work/result"
 render Yes N/A Unknown
 grep -Fxq 'WARNING: System reboot required' "$work/result"
+export MOCK_SCHEDULED_SHUTDOWN="(st) \"reboot\" $(date -d '2026-12-15 04:00:00' +%s)000000"
+render Yes N/A Unknown
+grep -Fxq 'WARNING: System reboot scheduled for 2026-12-15 04:00' "$work/result"
+! grep -Fxq 'WARNING: System reboot required' "$work/result"
+render Yes "$k" pending
+! grep -q '^WARNING: System reboot required' "$work/result"
+unset MOCK_SCHEDULED_SHUTDOWN
 render Yes 'invalid value' pending
 grep -Fxq 'WARNING: System reboot required' "$work/result"
 render No "$old" not-running

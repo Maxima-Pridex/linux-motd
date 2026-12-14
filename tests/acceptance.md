@@ -3,6 +3,16 @@
 Use a disposable Ubuntu 22.04+ VM and CentOS Stream 9 VM. Keep an existing SSH
 session open throughout login tests.
 
+For automatic-update display, compare the next activation with
+`systemctl list-timers --all 'apt-daily*' 'dnf-automatic*'` and the effective
+APT/DNF configuration. Check separate APT timers, a combined no-argument APT
+cycle, the DNF install and download/notify modes, and disabled timers.
+On disposable VMs only, schedule a reboot far enough in the future with
+`shutdown -r +30`, verify the scheduled warning in root and administrator
+sessions, cancel with `shutdown -c`, and verify the warning disappears. Check
+that an unscheduled reboot-required warning still works. Do not test by
+scheduling a reboot on a production server.
+
 1. Install from a temporary source tree. Press Enter for the default path on one
    VM (expected `/opt/linux-motd`), use a custom root-owned path on the other. Check the saved install path,
    timer enablement, and manual summary. Verify installed units using

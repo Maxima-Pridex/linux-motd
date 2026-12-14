@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.0
+
+- Add a compact automatic-update schedule and configured reboot policy to System updates. Recognize separate and combined APT cycles and the standard DNF Automatic timer modes.
+- Report a reboot actually scheduled through systemd-logind; preserve the warning for a newer kernel that did not boot. Keep update configuration and package caches unchanged.
+- Add schedule, reboot-state and narrow-terminal regression tests; document timer and detection limitations.
+
 ## 1.0.9
 
 - Treat both valid APT update stamps as primary completion timestamps, including minimal installations without update-notifier-common. Select the newest valid stamp without an approximation prefix; keep DNF fallback behavior unchanged.

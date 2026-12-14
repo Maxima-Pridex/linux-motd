@@ -337,3 +337,212 @@ for pkg in cache:
 print(f'{available};{security if has_security or available == 0 else "Unknown"}')
 PYAPT
 }
+
+# Read native update schedules without starting services or refreshing packages.
+# All system bus calls are bounded, including when running in containers.
+motd_unit_snapshot() {
+    LC_ALL=C timeout -k 1s 1s systemctl --no-pager show \
+        -p Id -p LoadState -p ActiveState -p SubState -p NextElapseUSecRealtime \
+        -p Triggers -p ExecStart -- "$@" 2>/dev/null
+}
+
+motd_timer_date() {
+    local value=$1
+    # systemctl already formats realtime timestamps in the server's local zone.
+    if [[ $value =~ ([0-9]{4}-[0-9]{2}-[0-9]{2})[[:space:]]([0-9]{2}:[0-9]{2}) ]]; then
+        printf '%s %s' "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"
+    else
+        printf 'Unknown'
+    fi
+}
+
+motd_bool() {
+    case ${1,,} in 1|yes|true|on|enable|enabled) return 0;; *) return 1;; esac
+}
+
+motd_periodic_enabled() {
+    [[ $1 == always || $1 =~ ^[0-9]*[1-9][0-9]*$ ]]
+}
+
+motd_apt_value() {
+    # apt-config dump resolves include order and overrides; never eval its output.
+    awk -v key="$1" -v fallback="$2" '
+        BEGIN {v=fallback}
+        tolower($1)==tolower(key) {v=$0; sub(/^[^[:space:]]+[[:space:]]+"/,"",v); sub(/";[[:space:]]*$/,"",v)}
+        END {print v}' <<< "$3"
+}
+
+motd_dnf_value() {
+    local file=$1 key=$2 fallback=$3
+    awk -v key="$key" -v fallback="$fallback" '
+        BEGIN {v=fallback; section=""}
+        /^[[:space:]]*[#;]/ {next}
+        /^[[:space:]]*\[/ {section=$0; sub(/^[[:space:]]*\[/,"",section); sub(/\].*$/,"",section); section=tolower(section); next}
+        section=="commands" && index($0,"=") {
+            k=substr($0,1,index($0,"=")-1); gsub(/^[[:space:]]+|[[:space:]]+$/,"",k)
+            if(tolower(k)==key) {v=substr($0,index($0,"=")+1); sub(/[[:space:]]+[#;].*$/,"",v); gsub(/^[[:space:]]+|[[:space:]]+$/,"",v)}
+        }
+        END {print v}' "$file" 2>/dev/null
+}
+
+motd_apt_service_mode() {
+    local args=$1
+    if [[ $args =~ argv\[\]=([^\;]+)\; ]]; then args=${BASH_REMATCH[1]}; else printf 'unknown'; return; fi
+    # Accept the stock command or the agreed no-argument combined cycle.
+    if [[ $args =~ ^/usr/lib/apt/apt\.systemd\.daily[[:space:]]*$ ]]; then printf 'both'
+    elif [[ $args =~ ^/usr/lib/apt/apt\.systemd\.daily[[:space:]]+update[[:space:]]*$ ]]; then printf 'check'
+    elif [[ $args =~ ^/usr/lib/apt/apt\.systemd\.daily[[:space:]]+install[[:space:]]*$ ]]; then printf 'install'
+    else printf 'unknown'; fi
+}
+
+motd_apt_reboot_policy() {
+    local cfg=$1 when
+    if ! motd_bool "$(motd_apt_value Unattended-Upgrade::Automatic-Reboot false "$cfg")"; then
+        printf 'No auto reboot'; return
+    fi
+    when=$(motd_apt_value Unattended-Upgrade::Automatic-Reboot-Time now "$cfg")
+    case $when in
+        now) printf 'Reboot if required';;
+        *) if [[ $when =~ ^([01][0-9]|2[0-3]):[0-5][0-9]$ ]]; then
+               printf 'Reboot at %s if required' "$when"
+           elif [[ $when =~ ^\+[0-9]{1,5}$ ]]; then
+               printf 'Reboot %s min if required' "${when#+}"
+           else printf 'Auto reboot time unknown'; fi;;
+    esac
+}
+
+motd_update_schedule() {
+    local manager cfg raw id= key value unit service mode t check= install= combined=0 policy
+    local periodic_check periodic_install active_count=0 unknown=0 timer_failed=0 selected= download apply reboot
+    local -a units=() timers=()
+    local -A loads=() states=() times=() triggers=() commands=()
+    if command -v apt-config >/dev/null && command -v apt-get >/dev/null; then
+        manager=apt
+        timers=(apt-daily.timer apt-daily-upgrade.timer)
+        units=("${timers[@]}" apt-daily.service apt-daily-upgrade.service)
+    elif command -v dnf >/dev/null; then
+        manager=dnf
+        timers=(dnf-automatic.timer dnf-automatic-install.timer dnf-automatic-download.timer dnf-automatic-notifyonly.timer)
+        units=("${timers[@]}")
+    else printf 'Unknown'; return; fi
+    if ! command -v systemctl >/dev/null; then printf 'Unknown'; return; fi
+    # systemctl may return nonzero for a missing unit while supplying other records.
+    raw=$(motd_unit_snapshot "${units[@]}") || :
+    # Records can be returned in any property order. Store each complete record.
+    local rec_load= rec_state= rec_time= rec_trigger= rec_exec=
+    while IFS='=' read -r key value; do
+        case $key in
+            Id) id=$value;; LoadState) rec_load=$value;; ActiveState) rec_state=$value;;
+            NextElapseUSecRealtime) rec_time=$value;; Triggers) rec_trigger=$value;; ExecStart) rec_exec=$value;;
+            '') if [[ -n $id ]]; then
+                    loads[$id]=$rec_load; states[$id]=$rec_state; times[$id]=$rec_time
+                    triggers[$id]=$rec_trigger; commands[$id]=$rec_exec
+                fi
+                id=; rec_load=; rec_state=; rec_time=; rec_trigger=; rec_exec=;;
+        esac
+    done <<< "$raw"$'\n'
+    for unit in "${timers[@]}"; do
+        case ${loads[$unit]:-} in
+            not-found|masked) continue;; loaded) ;; *) unknown=1; continue;;
+        esac
+        case ${states[$unit]:-} in
+            active|activating) ((active_count+=1)); selected=$unit;;
+            inactive) ;; failed) timer_failed=1;; *) unknown=1;;
+        esac
+    done
+    if (( unknown )); then printf 'Unknown'; return; fi
+    if (( timer_failed )); then printf 'Timer failed'; return; fi
+    if (( active_count == 0 )); then printf 'Disabled'; return; fi
+    if [[ $manager == apt ]]; then
+        cfg=$(LC_ALL=C timeout -k 1s 1s apt-config dump 2>/dev/null) || { printf 'Unknown'; return; }
+        if ! motd_bool "$(motd_apt_value APT::Periodic::Enable 1 "$cfg")"; then printf 'Disabled'; return; fi
+        periodic_check=$(motd_apt_value APT::Periodic::Update-Package-Lists 0 "$cfg")
+        periodic_install=$(motd_apt_value APT::Periodic::Unattended-Upgrade 0 "$cfg")
+        for unit in "${timers[@]}"; do
+            [[ ${states[$unit]:-} == active || ${states[$unit]:-} == activating ]] || continue
+            service=${unit%.timer}.service
+            [[ ${triggers[$unit]:-} == "$service" ]] || { printf 'Unknown'; return; }
+            [[ ${loads[$service]:-} == loaded ]] || { printf 'Unknown'; return; }
+            mode=$(motd_apt_service_mode "${commands[$service]:-}")
+            [[ $mode != unknown ]] || { printf 'Unknown'; return; }
+            t=$(motd_timer_date "${times[$unit]:-}")
+            if [[ $mode == check || $mode == both ]] && motd_periodic_enabled "$periodic_check"; then
+                if [[ -z $check || $check == Unknown || ( $t != Unknown && $t < $check ) ]]; then check=$t; fi
+            fi
+            if [[ $mode == install || $mode == both ]] && motd_periodic_enabled "$periodic_install"; then
+                if [[ -z $install || $install == Unknown || ( $t != Unknown && $t < $install ) ]]; then install=$t; fi
+            fi
+            if [[ $mode == both ]] && (( active_count == 1 )); then combined=1; fi
+        done
+        if [[ -n $install ]] && ! command -v unattended-upgrade >/dev/null; then printf 'Install unavailable'; return; fi
+        if [[ -n $check && -n $install ]]; then
+            if (( combined )); then printf '%s' "$install"
+            elif [[ $check != Unknown && $install != Unknown && ${check% *} == "${install% *}" ]]; then
+                printf 'Check %s / Install %s' "$check" "${install##* }"
+            else printf 'Check %s / Install %s' "$check" "$install"; fi
+        elif [[ -n $install ]]; then printf 'Install %s' "$install"
+        elif [[ -n $check ]]; then printf 'Check only %s' "$check"; return
+        else printf 'Disabled'; return; fi
+        # A periodic interval > 1 day is not equivalent to each timer firing.
+        if [[ $periodic_check =~ ^[0-9]+$ && $periodic_check != 1 && $periodic_check != 0 ]] ||
+           [[ $periodic_install =~ ^[0-9]+$ && $periodic_install != 1 && $periodic_install != 0 ]]; then
+            printf ' (interval check)'
+        fi
+        printf '. %s' "$(motd_apt_reboot_policy "$cfg")"
+    else
+        # Function-specific DNF timers override the apply/download settings.
+        if (( active_count != 1 )); then printf 'Multiple active timers'; return; fi
+        [[ ${triggers[$selected]:-} == "${selected%.timer}.service" ]] || { printf 'Unknown'; return; }
+        t=$(motd_timer_date "${times[$selected]:-}")
+        cfg=${1:-/etc/dnf/automatic.conf}
+        if [[ ! -r $cfg ]]; then printf 'Unknown'; return; fi
+        apply=$(motd_dnf_value "$cfg" apply_updates no) || { printf 'Unknown'; return; }
+        download=$(motd_dnf_value "$cfg" download_updates yes) || { printf 'Unknown'; return; }
+        reboot=$(motd_dnf_value "$cfg" reboot never) || { printf 'Unknown'; return; }
+        case $selected in
+            dnf-automatic-install.timer) apply=yes; download=yes;;
+            dnf-automatic-download.timer) apply=no; download=yes;;
+            dnf-automatic-notifyonly.timer) apply=no; download=no;;
+        esac
+        if motd_bool "$apply"; then
+            case ${reboot,,} in
+                never) policy='No auto reboot';; when-needed) policy='Reboot if required';;
+                when-changed) policy='Reboot after changes';; *) policy='Auto reboot unknown';;
+            esac
+            printf '%s. %s' "$t" "$policy"
+        elif motd_bool "$download"; then printf 'Download only %s' "$t"
+        else printf 'Check only %s' "$t"; fi
+    fi
+}
+
+motd_scheduled_reboot() {
+    local raw usec= mode= key value seconds
+    # ScheduledShutdown is a (string, uint64 microseconds) property, also on
+    # older systemd versions without `shutdown --show`. Never issue a reboot.
+    if command -v busctl >/dev/null && raw=$(LC_ALL=C timeout -k 1s 1s busctl --system get-property \
+        org.freedesktop.login1 /org/freedesktop/login1 org.freedesktop.login1.Manager ScheduledShutdown 2>/dev/null); then
+        if [[ $raw =~ ^\(st\)[[:space:]]\"([^\"]*)\"[[:space:]]([0-9]+)$ ]]; then
+            mode=${BASH_REMATCH[1]}; usec=${BASH_REMATCH[2]}
+        else return 1; fi
+    elif [[ -r /run/systemd/shutdown/scheduled ]]; then
+        while IFS='=' read -r key value; do
+            case $key in MODE) mode=$value;; USEC) usec=$value;; esac
+        done < /run/systemd/shutdown/scheduled
+    else return 1; fi
+    [[ $mode == reboot && $usec =~ ^[1-9][0-9]{6,17}$ ]] || return 1
+    seconds=$((10#$usec/1000000))
+    date -d "@$seconds" '+%Y-%m-%d %H:%M' 2>/dev/null
+}
+
+motd_wrap_line() {
+    local width=$1 line=$2 word current= next
+    local -a words=()
+    read -r -a words <<< "$line"
+    for word in "${words[@]}"; do
+        next="${current:+$current }$word"
+        if [[ -n $current ]] && (( ${#next} > width )); then
+            printf '%s\n' "$current"; current="  $word"
+        else current=$next; fi
+    done
+    [[ -z $current ]] || printf '%s\n' "$current"
+}

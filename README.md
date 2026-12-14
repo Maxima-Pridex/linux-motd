@@ -5,13 +5,13 @@
 Lightweight Linux resource summary for interactive SSH administrator logins.
 No external APIs at login, extra packages, or permanently running collector process.
 
-**Version 1.0.8 — compact adaptive layout, ZRAM and cached package information.** Targets Ubuntu 22.04+, CentOS Stream 9,
+**Version 1.1.0 — compact adaptive layout, ZRAM, cached package information and automatic update schedules.** Targets Ubuntu 22.04+, CentOS Stream 9,
 Debian 12+, Rocky Linux 9 and AlmaLinux 9 with Bash and systemd. Tested in a
 Debian container and with simulated mounts/installer; live SSH/systemd and
 network filesystem failure tests on target servers are still required.
 
 ```text
-Linux MOTD v1.0.8  portal  https://github.com/Maxima-Pridex/linux-motd
+Linux MOTD v1.1.0  portal  https://github.com/Maxima-Pridex/linux-motd
 
 OS: CentOS Stream 9                       Kernel: 5.14.0
 Uptime: 12d 4h 15m                        Time: 2026-12-12 13:15:00 MSK
@@ -29,6 +29,7 @@ ZRAM (lzo-rle, Ratio: 3.0, RAM: 2 GiB)    75%   6 GiB    8 GiB    2 GiB
 System updates
 Available: 12                             Security: N/A
 Last check: Unknown                       Last update: 2026-12-08 21:45
+Auto update: 2026-12-13 03:00. Reboot if required
 ```
 
 Illustrative data; actual layout depends on terminal width and mount names.
@@ -202,6 +203,25 @@ automatic upgrade; detailed history confirms success and supplies its end time.
 Cache-only results may be stale even after collection. A last check older than
 two days is flagged where a timestamp is available. Missing or unsupported
 information is not represented as a verified zero.
+
+`Auto update` displays the next native systemd timer activation and the configured
+reboot policy. For APT it reads effective `apt-config dump` settings and the
+standard `apt-daily` / `apt-daily-upgrade` service commands, including a combined
+`apt.systemd.daily` cycle without arguments. For DNF it reads the standard
+`dnf-automatic*` timer modes and `/etc/dnf/automatic.conf` (`[commands]`).
+Separate APT check/install dates are shown explicitly when they differ. A timer
+activation is not a guarantee of installation: APT intervals, random delays,
+network availability and other conditions may affect execution. Custom jobs,
+DNF5, and custom DNF service command/config overrides are not interpreted.
+`Unknown` indicates that native schedule data is unavailable or unsupported.
+
+A separate `System reboot scheduled for ...` warning appears only when an actual
+reboot is visible via systemd-logind (with a read-only scheduled-shutdown file
+fallback if the bus query is unavailable). Configured automatic reboot alone
+is not a scheduled reboot. Poweroff is not reported as reboot. The absence of a
+warning is not proof that no other mechanism has scheduled one. The update
+schedule and reboot warning respect `SHOW_UPDATES` and `SHOW_REBOOT_REQUIRED`,
+respectively. No system update, reboot, service or timer configuration is changed.
 
 Interpret update information as follows:
 
