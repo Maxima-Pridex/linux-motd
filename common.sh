@@ -93,8 +93,7 @@ os_support_label() {
     start_epoch=$(date -u -d "$today" +%s) || return 1
     end_epoch=$(date -u -d "$end" +%s) || return 1
     remaining=$(((end_epoch-start_epoch)/86400))
-    if (( remaining < 0 )); then OS_SUPPORT_TEXT="(support ended $end)"
-    else OS_SUPPORT_TEXT="(support until $end)"; fi
+    OS_SUPPORT_TEXT="EOL: $end"
     if (( remaining <= 30 )); then OS_SUPPORT_LEVEL=red
     elif (( remaining <= 180 )); then OS_SUPPORT_LEVEL=yellow
     else OS_SUPPORT_LEVEL=green; fi

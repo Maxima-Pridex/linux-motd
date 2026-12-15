@@ -130,7 +130,7 @@ os_full=$osline; os_painted=$osline
 if support_end=$(os_support_date /etc/os-release /usr/share/distro-info "$BASE/os-support.ini") &&
     os_support_label "$support_end" "$(date +%F)"; then
     case $OS_SUPPORT_LEVEL in red) support_color=$RED;; yellow) support_color=$YELLOW;; *) support_color=$GREEN;; esac
-    os_full+=" $OS_SUPPORT_TEXT"; os_painted+=" $support_color$OS_SUPPORT_TEXT$RESET"
+    os_full+="  $OS_SUPPORT_TEXT"; os_painted+="  $support_color$OS_SUPPORT_TEXT$RESET"
 fi
 read -r mt ma st sf < <(awk '/^MemTotal:/ {mt=$2} /^MemAvailable:/ {ma=$2} /^SwapTotal:/ {st=$2} /^SwapFree:/ {sf=$2} END {print mt+0,ma+0,st+0,sf+0}' /proc/meminfo)
 warns=()

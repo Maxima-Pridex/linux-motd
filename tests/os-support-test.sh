@@ -42,7 +42,29 @@ for item in '2027-07-01 2027-01-01 green' '2027-06-30 2027-01-01 yellow' '2027-0
     read -r end today level <<< "$item"
     os_support_label "$end" "$today"
     [[ $OS_SUPPORT_LEVEL == "$level" ]]
-    if [[ $today > $end ]]; then [[ $OS_SUPPORT_TEXT == "(support ended $end)" ]]
-    else [[ $OS_SUPPORT_TEXT == "(support until $end)" ]]; fi
+    [[ $OS_SUPPORT_TEXT == "EOL: $end" ]]
 done
-printf 'OS support tests passed.\n'
+# Exercise the exact rendering path without collecting live host data.
+source <(sed -n '/^pair() {/,/^}/p' linux-motd.sh)
+render_os() {
+    source <(sed -n '/^os_full=\$osline; os_painted=\$osline/,/^fi$/p' linux-motd.sh | sed 's@/etc/os-release /usr/share/distro-info "$BASE/os-support.ini"@"$release" "$tmp/data" "$ini"@')
+}
+# Fixed clock and fallback date make the color test deterministic.
+date() { if [[ $* == +%F ]]; then printf '%s\n' 2027-01-01; else command date "$@"; fi; }
+printf 'ID=centos\nVERSION_ID=9\n' > "$release"
+printf '[centos]\n9=2027-05-31\n' > "$ini"
+osline='OS: CentOS Stream 9'; kernel='Kernel: test'
+GREEN=$'\033[32m'; YELLOW=$'\033[33m'; RED=$'\033[31m'; RESET=$'\033[0m'
+render_os
+[[ $os_full == 'OS: CentOS Stream 9  EOL: 2027-05-31' ]]
+[[ $os_painted == "$osline  ${YELLOW}EOL: 2027-05-31${RESET}" ]]
+cols=80; second_col=45
+out=$(pair "$os_full" "$kernel" "$kernel" "$os_painted")
+[[ $out == "$os_painted$(printf '%*s' "$((second_col-${#os_full}))" '')$kernel" ]]
+cols=40; second_col=20
+[[ $(pair "$os_full" "$kernel" "$kernel" "$os_painted") == "$os_painted"$'\n'"$kernel" ]]
+rm "$ini"
+render_os
+[[ $os_full == "$osline" && $os_painted == "$osline" ]]
+unset -f date
+printf 'OS support tests passed.\n' 

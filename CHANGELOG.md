@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## 1.2.0
 
-- Display the standard OS support end date inline, using native data first and an editable, preserved INI fallback for CentOS Stream.
+- Display the standard OS support end date inline as `EOL: YYYY-MM-DD`, using native data first and an editable, preserved INI fallback for CentOS Stream.
 - Color the date by calendar days remaining; omit unknown dates without network requests or new dependencies.
 
 ## 1.1.0
