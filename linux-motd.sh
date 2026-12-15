@@ -30,10 +30,10 @@ fi 3<&1
 section() { printf '\n%s%s%s\n' "$BLUE" "$1" "$RESET"; }
 second_col=0
 pair() {
-    local left=$1 right=$2 painted=${3:-$2}
-    if [[ -z $right ]]; then printf '%s\n' "$left"
-    elif (( ${#left}+2 <= second_col && second_col+${#right} <= cols )); then printf '%-*s%s\n' "$second_col" "$left" "$painted"
-    else printf '%s\n%s\n' "$left" "$painted"; fi
+    local left=$1 right=$2 painted=${3:-$2} painted_left=${4:-$1}
+    if [[ -z $right ]]; then printf '%s\n' "$painted_left"
+    elif (( ${#left}+2 <= second_col && second_col+${#right} <= cols )); then printf '%s%*s%s\n' "$painted_left" "$((second_col-${#left}))" '' "$painted"
+    else printf '%s\n%s\n' "$painted_left" "$painted"; fi
 }
 
 human() {
@@ -126,6 +126,12 @@ if (( SHOW_CPU_MODEL )); then
     cpu="CPU: $prefix$(clean "$model") ($CPU_TOPOLOGY)"
 else cpu="CPU: $CPU_TOPOLOGY"; fi
 osline="OS: $(clean "$os")"; kernel="Kernel: $(uname -r)"; uptime="Uptime: ${days}d ${hours}h ${minutes}m"; load="Load: $l1 / $l5 / $l15"
+os_full=$osline; os_painted=$osline
+if support_end=$(os_support_date /etc/os-release /usr/share/distro-info "$BASE/os-support.ini") &&
+    os_support_label "$support_end" "$(date +%F)"; then
+    case $OS_SUPPORT_LEVEL in red) support_color=$RED;; yellow) support_color=$YELLOW;; *) support_color=$GREEN;; esac
+    os_full+=" $OS_SUPPORT_TEXT"; os_painted+=" $support_color$OS_SUPPORT_TEXT$RESET"
+fi
 read -r mt ma st sf < <(awk '/^MemTotal:/ {mt=$2} /^MemAvailable:/ {ma=$2} /^SwapTotal:/ {st=$2} /^SwapFree:/ {sf=$2} END {print mt+0,ma+0,st+0,sf+0}' /proc/meminfo)
 warns=()
 if (( mt > 0 )); then p=$(((mt-ma)*100/mt)); usage_line RAM "$(((mt-ma)*1024))" "$((mt*1024))" "$((ma*1024))" "$p"; (( p >= WARN_PERCENT )) && warns+=("RAM|$p|usage"); fi
@@ -229,7 +235,7 @@ second_col=$(layout_column "$cols" "$right_need" Resources "$osline" "$uptime" "
 printf '\n%s%s%s' "$BLUE" "$title" "$RESET"
 if (( SHOW_PROJECT_URL )); then if (( ${#title}+2+${#url} <= cols )); then printf '  %s%s%s' "$DIM" "$url" "$RESET"; else printf '\n%s%s%s' "$DIM" "$url" "$RESET"; fi; fi
 printf '\n\n'
-pair "$osline" "$kernel"; pair "$uptime" "$clock"; pair "$cpu" "$load"
+pair "$os_full" "$kernel" "$kernel" "$os_painted"; pair "$uptime" "$clock"; pair "$cpu" "$load"
 if (( SHOW_IP )); then
     network=Network:\ ; sep=; found=0
     if command -v ip >/dev/null 2>&1; then

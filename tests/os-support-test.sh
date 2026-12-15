@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+source ./common.sh
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+mkdir "$tmp/data"
+release=$tmp/os-release
+ini=$tmp/os-support.ini
+cp os-support.ini "$ini"
+check() {
+    local expected=$1 actual
+    actual=$(os_support_date "$release" "$tmp/data" "$ini") || actual=
+    [[ $actual == "$expected" ]] || { printf 'Expected %s, got %s\n' "$expected" "$actual" >&2; exit 1; }
+}
+printf 'ID=ubuntu\nVERSION_ID=22.04\nVERSION_CODENAME=jammy\nSUPPORT_END=2032-04-21\n' > "$release"
+printf 'eol,series,eol-esm,version\n2027-06-01,jammy,2032-04-21,22.04 LTS\n' > "$tmp/data/ubuntu.csv"
+check 2027-06-01
+printf 'ID=debian\nVERSION_ID=12\nVERSION_CODENAME=bookworm\n' > "$release"
+printf 'series,eol,eol-lts\nbookworm,2026-06-10,2028-06-30\n' > "$tmp/data/debian.csv"
+check 2026-06-10
+printf 'ID="centos"\nVERSION_ID="9"\n' > "$release"
+check 2027-05-31
+printf 'ID=centos\nVERSION_ID=10\n' > "$release"
+check 2030-05-31
+printf 'SUPPORT_END="2031-02-28"\n' >> "$release"
+check 2031-02-28
+printf 'ID=linuxmint\nVERSION_ID=22\nUBUNTU_CODENAME=jammy\nID_LIKE="ubuntu debian"\n' > "$release"
+check ''
+printf 'ID=centos\nVERSION_ID=9\nSUPPORT_END=2027-02-30\n' > "$release"
+check 2027-05-31
+printf '[centos]\r\n 9 = 2028-02-29 ; comment\r\n' > "$ini"
+check 2028-02-29
+printf '[centos]\n9=2027-02-29\n' > "$ini"
+check ''
+printf '[centos]\n9=$(touch %s/executed)\n' "$tmp" > "$ini"
+check ''
+[[ ! -e $tmp/executed ]]
+rm "$ini"
+check ''
+for item in '2027-07-01 2027-01-01 green' '2027-06-30 2027-01-01 yellow' '2027-06-30 2027-05-30 yellow' '2027-06-30 2027-05-31 red' '2027-06-30 2027-06-30 red' '2027-06-30 2027-07-01 red'; do
+    read -r end today level <<< "$item"
+    os_support_label "$end" "$today"
+    [[ $OS_SUPPORT_LEVEL == "$level" ]]
+    if [[ $today > $end ]]; then [[ $OS_SUPPORT_TEXT == "(support ended $end)" ]]
+    else [[ $OS_SUPPORT_TEXT == "(support until $end)" ]]; fi
+done
+printf 'OS support tests passed.\n'

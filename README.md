@@ -179,6 +179,10 @@ colors, IP, CPU model and network filesystems enabled; bars disabled (`SHOW_BARS
 space-separated list of group names without spaces. The configuration editor reapplies timers when interval or integration settings change. `SHOW_NETWORK_FS=0`
 causes the dispatcher to exit without collecting.
 
+### OS support dates
+
+The OS name includes the standard support end date when available. Ubuntu and Debian use the `eol` column in their native `/usr/share/distro-info/` CSV files; other native dates can be read from `SUPPORT_END` in `/etc/os-release`. If neither yields a valid date, the installation directory's `os-support.ini` supplies a fallback by exact `ID` and `VERSION_ID`. Edit that file directly; updates and uninstall preserve it. Dates are not downloaded during login, extended support is not queried, and derivatives do not inherit dates from their base distribution. An unavailable or invalid date is omitted. Colors are green for more than 180 days, yellow for 31–180 days and red for 30 days or less (including expired support). Generic `SUPPORT_END` has the meaning assigned by the distribution itself.
+
 ### Package information and ZRAM
 
 The separate `linux-motd-updates.timer` inspects existing package metadata every

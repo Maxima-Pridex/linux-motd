@@ -68,3 +68,4 @@ bash tests/motd-integration-test.sh
 bash tests/updates-test.sh
 
 bash tests/schedule-test.sh
+bash tests/os-support-test.sh

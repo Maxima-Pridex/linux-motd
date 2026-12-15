@@ -35,6 +35,71 @@ load_config() {
     return 0
 }
 
+# Read only literal os-release values; never execute the file.
+os_release_value() {
+    awk -v key="$2" 'index($0,key "=")==1 {
+        v=substr($0,length(key)+2); sub(/\r$/,"",v)
+        if (v ~ /^".*"$/ || v ~ /^\047.*\047$/) v=substr(v,2,length(v)-2)
+        value=v
+    } END {if (value!="") print value}' "$1" 2>/dev/null
+}
+os_support_valid_date() {
+    [[ $1 =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] &&
+        [[ $(date -u -d "$1" +%F 2>/dev/null) == "$1" ]]
+}
+# Use the distribution's own standard-support data first. Never infer a
+# derivative's support dates from ID_LIKE or UBUNTU_CODENAME.
+os_support_date() {
+    local release=$1 data_dir=$2 ini=$3 id version series value file
+    [[ -f $release && -r $release ]] || return 1
+    id=$(os_release_value "$release" ID)
+    version=$(os_release_value "$release" VERSION_ID)
+    series=$(os_release_value "$release" VERSION_CODENAME)
+    case $id in
+        ubuntu|debian)
+            file="$data_dir/$id.csv"
+            if [[ -n $series && -f $file && -r $file ]]; then
+                value=$(awk -F, -v wanted="$series" '
+                    NR==1 {for(i=1;i<=NF;i++){sub(/\r$/,"",$i);if($i=="series") s=i;if($i=="eol") e=i} next}
+                    s && e && $s==wanted {v=$e;sub(/\r$/,"",v);print v;exit}
+                ' "$file" 2>/dev/null)
+                if os_support_valid_date "$value"; then printf '%s\n' "$value"; return 0; fi
+            fi
+            ;;
+    esac
+    value=$(os_release_value "$release" SUPPORT_END)
+    if os_support_valid_date "$value"; then printf '%s\n' "$value"; return 0; fi
+    [[ $id =~ ^[a-zA-Z0-9._-]+$ && $version =~ ^[a-zA-Z0-9._+-]+$ && -f $ini && -r $ini ]] || return 1
+    value=$(awk -v id="$id" -v version="$version" '
+        function trim(v){sub(/^[[:space:]]+/,"",v);sub(/[[:space:]]+$/,"",v);return v}
+        {line=trim($0)}
+        line=="" || line ~ /^[#;]/ {next}
+        line ~ /^\[.*\]$/ {section=trim(substr(line,2,length(line)-2));next}
+        section==id && index(line,"=") {
+            pos=index(line,"="); key=trim(substr(line,1,pos-1))
+            if(key==version){v=substr(line,pos+1);sub(/[[:space:]]+[#;].*$/,"",v);value=trim(v)}
+        }
+        END {if(value!="") print value}
+    ' "$ini" 2>/dev/null)
+    if os_support_valid_date "$value"; then printf '%s\n' "$value"; return 0; fi
+    return 1
+}
+
+# Calendar dates, not hours: support includes the entire stated final day.
+os_support_label() {
+    local end=$1 today=$2 start_epoch end_epoch remaining
+    OS_SUPPORT_TEXT=; OS_SUPPORT_LEVEL=
+    os_support_valid_date "$end" && os_support_valid_date "$today" || return 1
+    start_epoch=$(date -u -d "$today" +%s) || return 1
+    end_epoch=$(date -u -d "$end" +%s) || return 1
+    remaining=$(((end_epoch-start_epoch)/86400))
+    if (( remaining < 0 )); then OS_SUPPORT_TEXT="(support ended $end)"
+    else OS_SUPPORT_TEXT="(support until $end)"; fi
+    if (( remaining <= 30 )); then OS_SUPPORT_LEVEL=red
+    elif (( remaining <= 180 )); then OS_SUPPORT_LEVEL=yellow
+    else OS_SUPPORT_LEVEL=green; fi
+}
+
 # Report guest vCPUs rather than claiming physical guest topology. On bare metal
 # count distinct online (socket, core) pairs, not sockets * cores per socket.
 # Missing, inconsistent or inaccessible topology is not guessed.

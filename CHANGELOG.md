@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Display the standard OS support end date inline, using native data first and an editable, preserved INI fallback for CentOS Stream.
+- Color the date by calendar days remaining; omit unknown dates without network requests or new dependencies.
+
 ## 1.1.0
 
 - Add a compact automatic-update schedule and configured reboot policy to System updates. Recognize separate and combined APT cycles and the standard DNF Automatic timer modes.
