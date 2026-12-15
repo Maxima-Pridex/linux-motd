@@ -11,9 +11,15 @@ DEFAULT=/opt/linux-motd
 MARKER='# Managed by linux-motd'
 FILES=(common.sh linux-motd.sh collect-network-fs.sh collect-updates.sh admin-common.sh config.sh uninstall.sh install.sh README.md README.ru.md CHANGELOG.md LICENSE VERSION)
 [[ $EUID == 0 ]] || { echo 'Run this installer as root (sudo).'; exit 1; }
-[[ $# -le 1 ]] || exit 2
 # --local is the private handoff used by pre-0.1.5 installers too.
-case ${1:-} in ''|--local) ;; *) echo 'Usage: install.sh'; exit 2;; esac
+local_mode=0; assume_yes=0
+for arg in "$@"; do
+    case $arg in
+        --local) local_mode=1;;
+        -y|--yes) assume_yes=1;;
+        *) echo 'Usage: install.sh [-y|--yes]' >&2; exit 2;;
+    esac
+done
 for cmd in systemctl systemd-run flock sha256sum stat realpath install awk timeout; do command -v "$cmd" >/dev/null || { echo "Missing required command: $cmd" >&2; exit 1; }; done
 [[ -d /run/systemd/system ]] || { echo 'A running systemd system is required.' >&2; exit 1; }
 
@@ -61,7 +67,7 @@ fi
 # An extracted source tree is installed locally, including offline upgrades.
 # The downloaded installer runs in --local mode, so it can migrate its own files
 # without recursively downloading itself. The parent owns temporary cleanup.
-if [[ ${1:-} != --local ]]; then
+if (( ! local_mode )); then
     complete=1
     for f in "${FILES[@]}" config.conf os-support.ini; do
         [[ -f $SRC/$f && ! -L $SRC/$f ]] || complete=0
@@ -100,13 +106,18 @@ if [[ ${1:-} != --local ]]; then
         bash -n "$source_dir/install.sh"
         printf '\nPreparing update with the downloaded installer.\n'
         umask 022
-        LINUX_MOTD_REPOSITORY=$REPOSITORY bash "$source_dir/install.sh" --local
+        handoff=(--local)
+        if (( assume_yes )); then handoff+=(-y); fi
+        LINUX_MOTD_REPOSITORY=$REPOSITORY bash "$source_dir/install.sh" "${handoff[@]}"
         exit 0
     fi
 fi
 if [[ -z $DEST ]]; then
-    read -r -p "Installation directory [$DEFAULT]: " requested
-    requested=${requested:-$DEFAULT}
+    if (( assume_yes )); then requested=$DEFAULT
+    else
+        read -r -p "Installation directory [$DEFAULT]: " requested
+        requested=${requested:-$DEFAULT}
+    fi
     [[ $requested == /* ]] || { echo 'Use an absolute directory path.' >&2; exit 1; }
     DEST=$(realpath -m -- "$requested")
     trusted_path "$DEST" || { echo 'Use a root-owned, non-group/world-writable directory and safe path characters (letters, digits, spaces, . _ - /).' >&2; exit 1; }
@@ -195,9 +206,13 @@ if [[ -f $STATE/install-path ]]; then
     fi
     printf 'Configuration and installation directory will be retained.\n'
     if (( migrate_bars )); then printf '  CHANGED    config.conf: SHOW_BARS=1 -> 0 (new compact layout; can be re-enabled)\n'; fi
-    read -r -p 'Apply the planned update? [Y/n]: ' answer || exit 1
-    answer=${answer:-y}
-    [[ $answer =~ ^([yY]|[yY][eE][sS])$ ]] || { echo 'Cancelled.'; exit 0; }
+    if (( assume_yes )); then
+        echo 'Applying the planned update (-y/--yes).'
+    else
+        read -r -p 'Apply the planned update? [Y/n]: ' answer || exit 1
+        answer=${answer:-y}
+        [[ $answer =~ ^([yY]|[yY][eE][sS])$ ]] || { echo 'Cancelled.'; exit 0; }
+    fi
 fi
 [[ -d $DEST ]] || install -d -m 0755 "$DEST"
 [[ -d $STATE ]] || install -d -m 0755 "$STATE"
@@ -228,5 +243,7 @@ load_config "$DEST/config.conf"
 printf '%s\n' "$DEST" | write_managed "$STATE/install-path"
 printf '%s\n' "$REPOSITORY" | write_managed "$STATE/repository"
 apply_configuration
-bitrix_disable_offer
+# The optional BitrixVM menu change defaults to No even with --yes.
+if (( assume_yes )); then bitrix_disable_offer </dev/null
+else bitrix_disable_offer; fi
 printf '\nInstalled: %s\nManual run: %s/linux-motd.sh\nUpdate: %s/install.sh\nConfig: %s/config.sh\nUninstall: %s/uninstall.sh\n' "$DEST" "$DEST" "$DEST" "$DEST" "$DEST"

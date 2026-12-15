@@ -41,7 +41,7 @@ printf '%s 0 101 ok 0 0 0 999 -1\n' "$sig" > "$tmp/cache"
 read -r total used avail pct inode < <(fs_stats /)
 (( total > 0 && used >= 0 && avail >= 0 && pct <= 100 ))
 LC_ALL=C ./linux-motd.sh > "$tmp/output"
-grep -q 'Linux MOTD v1.1.0' "$tmp/output"; grep -q '^RAM' "$tmp/output"
+grep -Fq "Linux MOTD v$(cat VERSION)" "$tmp/output"; grep -q '^RAM' "$tmp/output"
 [[ -z $(./linux-motd.sh --login) ]]
 for columns in 40 60 80 100 120 160; do
     COLUMNS=$columns LC_ALL=C bash ./linux-motd.sh > "$tmp/output"
@@ -69,3 +69,4 @@ bash tests/updates-test.sh
 
 bash tests/schedule-test.sh
 bash tests/os-support-test.sh
+bash tests/installer-yes-test.sh

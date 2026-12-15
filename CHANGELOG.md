@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.1
+
+- Add `-y` / `--yes` for noninteractive installation and updates; forward it to the downloaded installer, keep the update plan and all safety checks, and retain the default No for the optional BitrixVM menu change.
+- Cover installer arguments, forwarding, directory selection and confirmation in regression tests.
+
 ## 1.2.0
 
 - Display the standard OS support end date inline as `EOL: YYYY-MM-DD`, using native data first and an editable, preserved INI fallback for CentOS Stream.

@@ -5,13 +5,13 @@
 Lightweight Linux resource summary for interactive SSH administrator logins.
 No external APIs at login, extra packages, or permanently running collector process.
 
-**Version 1.1.0 — compact adaptive layout, ZRAM, cached package information and automatic update schedules.** Targets Ubuntu 22.04+, CentOS Stream 9,
+**Version 1.2.1 — compact adaptive layout, ZRAM, update schedules, OS EOL dates and noninteractive installation.** Targets Ubuntu 22.04+, CentOS Stream 9,
 Debian 12+, Rocky Linux 9 and AlmaLinux 9 with Bash and systemd. Tested in a
 Debian container and with simulated mounts/installer; live SSH/systemd and
 network filesystem failure tests on target servers are still required.
 
 ```text
-Linux MOTD v1.1.0  portal  https://github.com/Maxima-Pridex/linux-motd
+Linux MOTD v1.2.1  portal  https://github.com/Maxima-Pridex/linux-motd
 
 OS: CentOS Stream 9                       Kernel: 5.14.0
 Uptime: 12d 4h 15m                        Time: 2026-12-12 13:15:00 MSK
@@ -86,6 +86,21 @@ managed files and Bash syntax, lists added, changed and unchanged files, and ask
 for confirmation before updating (`[Y/n]`: Enter accepts; `n` cancels). If unchanged, it exits without reinstalling unless integration needs repair.
 The saved path and configuration are retained, except that upgrading from 0.x to 1.0.0 switches `SHOW_BARS=1` to `0` once, explicitly listed in the approved update plan. Re-enable bars using `config.sh` if desired. Download or validation failures
 occur before installation changes.
+
+For unattended installation or updates, pass `-y` (or `--yes`):
+
+```sh
+sudo bash /opt/linux-motd/install.sh -y
+```
+
+The flag is forwarded to the downloaded installer. The update plan is still
+printed, but confirmation is skipped; on a fresh install it selects
+`/opt/linux-motd`. The saved installation path, configuration and EOL fallback
+file are retained on update. The optional BitrixVM menu change keeps its default
+No; safety checks are unchanged. To move from a version that does not recognize
+`-y`, either update interactively once or download the fresh standalone installer
+and run it with `-y`.
+
 When upgrading from 0.1.5 or earlier, the old installer may show its incomplete
 preview first. To avoid a second confirmation, use the standalone download
 command above once instead; the saved installation directory is reused.
