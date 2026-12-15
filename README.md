@@ -5,13 +5,13 @@
 Lightweight Linux resource summary for interactive SSH administrator logins.
 No external APIs at login, extra packages, or permanently running collector process.
 
-**Version 1.2.1 — compact adaptive layout, ZRAM, update schedules, OS EOL dates and noninteractive installation.** Targets Ubuntu 22.04+, CentOS Stream 9,
+**Version 1.3.0 — compact adaptive layout, ZRAM, update schedules, OS/software EOL alerts and noninteractive installation.** Targets Ubuntu 22.04+, CentOS Stream 9,
 Debian 12+, Rocky Linux 9 and AlmaLinux 9 with Bash and systemd. Tested in a
 Debian container and with simulated mounts/installer; live SSH/systemd and
 network filesystem failure tests on target servers are still required.
 
 ```text
-Linux MOTD v1.2.1  portal  https://github.com/Maxima-Pridex/linux-motd
+Linux MOTD v1.3.0  portal  https://github.com/Maxima-Pridex/linux-motd
 
 OS: CentOS Stream 9                       Kernel: 5.14.0
 Uptime: 12d 4h 15m                        Time: 2026-12-12 13:15:00 MSK
@@ -95,8 +95,8 @@ sudo bash /opt/linux-motd/install.sh -y
 
 The flag is forwarded to the downloaded installer. The update plan is still
 printed, but confirmation is skipped; on a fresh install it selects
-`/opt/linux-motd`. The saved installation path, configuration and EOL fallback
-file are retained on update. The optional BitrixVM menu change keeps its default
+`/opt/linux-motd`. The saved installation path and configuration are retained on update.
+The bundled lifecycle data is replaced on update. The optional BitrixVM menu change keeps its default
 No; safety checks are unchanged. To move from a version that does not recognize
 `-y`, either update interactively once or download the fresh standalone installer
 and run it with `-y`.
@@ -196,7 +196,17 @@ causes the dispatcher to exit without collecting.
 
 ### OS support dates
 
-The OS name is followed by `EOL: YYYY-MM-DD` (End of Life), indicating the standard support end date when available. The same label is used after support ends. Ubuntu and Debian use the `eol` column in their native `/usr/share/distro-info/` CSV files; other native dates can be read from `SUPPORT_END` in `/etc/os-release`. If neither yields a valid date, the installation directory's `os-support.ini` supplies a fallback by exact `ID` and `VERSION_ID`. Edit that file directly; updates and uninstall preserve it. Dates are not downloaded during login, extended support is not queried, and derivatives do not inherit dates from their base distribution. An unavailable or invalid date is omitted. Colors are green for more than 180 days, yellow for 31–180 days and red for 30 days or less (including expired support). Generic `SUPPORT_END` has the meaning assigned by the distribution itself.
+The OS name is followed by `EOL: YYYY-MM-DD` (End of Life), indicating the standard support end date when available. The same label is used after support ends. Ubuntu and Debian use the `eol` column in their native `/usr/share/distro-info/` CSV files; other native dates can be read from `SUPPORT_END` in `/etc/os-release`. If neither yields a valid date, the installation directory's `lifecycle.ini` supplies a fallback by exact `os:ID` section and `VERSION_ID` key. The bundled file is replaced on update and removed on uninstall. Dates are not downloaded during login, extended support is not queried, and derivatives do not inherit dates from their base distribution. An unavailable or invalid date is omitted. Colors are green for more than 180 days, yellow for 31–180 days and red for 30 days or less (including expired support). Generic `SUPPORT_END` has the meaning assigned by the distribution itself.
+
+### Lifecycle alerts
+
+System alerts show known OS support and upstream software EOL dates in yellow
+from 30 days before the last supported day, and red after that day. Checks use
+locally installed DEB/RPM package versions for PHP, MySQL, Percona Server,
+MariaDB, PostgreSQL, Firebird, Redis and Node.js. Duplicate branches are merged.
+Unknown dates and undetected installations are omitted. No repository origin,
+distribution backports, paid support, manually installed binaries or containers
+are assessed; an upstream EOL alert is not a vulnerability assessment.
 
 ### Package information and ZRAM
 

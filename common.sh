@@ -75,7 +75,7 @@ os_support_date() {
         {line=trim($0)}
         line=="" || line ~ /^[#;]/ {next}
         line ~ /^\[.*\]$/ {section=trim(substr(line,2,length(line)-2));next}
-        section==id && index(line,"=") {
+        section==("os:" id) && index(line,"=") {
             pos=index(line,"="); key=trim(substr(line,1,pos-1))
             if(key==version){v=substr(line,pos+1);sub(/[[:space:]]+[#;].*$/,"",v);value=trim(v)}
         }
@@ -97,6 +97,78 @@ os_support_label() {
     if (( remaining <= 30 )); then OS_SUPPORT_LEVEL=red
     elif (( remaining <= 180 )); then OS_SUPPORT_LEVEL=yellow
     else OS_SUPPORT_LEVEL=green; fi
+}
+
+# Local installed-package inventory only. No repository or network queries.
+lifecycle_inventory() {
+    if command -v dpkg-query >/dev/null; then
+        local raw
+        raw=$(timeout -k 1s 2s dpkg-query -W -f='${db:Status-Status}\t${binary:Package}\t${Version}\n' 2>/dev/null) || return 0
+        printf '%s\n' "$raw" | awk -F '\t' '$1=="installed" {print $2 "\t" $3}'
+    elif command -v rpm >/dev/null; then
+        timeout -k 1s 2s rpm -qa --qf '%{NAME}\t%{VERSION}\n' 2>/dev/null || true
+    fi
+}
+
+# Map server/runtime package names to upstream branches; never count libraries,
+# development packages or standalone database clients as installed servers.
+lifecycle_branches() {
+    awk -F '\t' '
+        {p=tolower($1); sub(/:.*/,"",p); v=$2; sub(/^[0-9]+:/,"",v)
+         if(v !~ /^[0-9]+\.[0-9]+/) next
+         split(v,a,"."); major=a[1]+0; minor=a[2]; sub(/[^0-9].*$/,"",minor); branch=major "." (minor+0); product=""
+         if(p ~ /^(php([0-9]+\.[0-9]+)?(-cli|-fpm)?|libapache2-mod-php([0-9]+\.[0-9]+)?|php[0-9]+-php(-cli|-fpm)?)$/) product="PHP"
+         else if(p ~ /^(percona-server-server(-[0-9.]+)?|percona-server-mysql-server)$/) product="Percona Server"
+         else if(p ~ /^(mariadb-server(-[0-9.]+)?|mariadb-server-core(-[0-9.]+)?)$/) product="MariaDB"
+         else if(p ~ /^(mysql-server(-[0-9.]+)?|mysql-community-server|mysql-server-core(-[0-9.]+)?)$/) product="MySQL"
+         else if(p ~ /^(postgresql-[0-9]+(\.[0-9]+)?|postgresql([0-9]+)?-server)$/) {product="PostgreSQL"; if(major>=10) branch=major}
+         else if(p ~ /^firebird([0-9]+\.[0-9]+)?(-server|-super|-classic)?$/) product="Firebird"
+         else if(p ~ /^(redis-server|redis)$/) product="Redis"
+         else if(p ~ /^nodejs([0-9]+|-([0-9]+))?$/) {product="Node.js"; branch=major}
+         if(product!="") print product "\t" branch
+        }' | LC_ALL=C sort -u
+}
+
+lifecycle_date() {
+    local ini=$1 product=$2 branch=$3 value
+    [[ -f $ini && -r $ini ]] || return 1
+    value=$(awk -v section="software:$product" -v branch="$branch" '
+        function trim(v){sub(/^[[:space:]]+/,"",v);sub(/[[:space:]]+$/,"",v);return v}
+        {line=trim($0)}
+        line=="" || line ~ /^[#;]/ {next}
+        line ~ /^\[.*\]$/ {current=trim(substr(line,2,length(line)-2));next}
+        current==section && index(line,"=") {pos=index(line,"=");if(("v" trim(substr(line,1,pos-1)))==("v" branch)){v=substr(line,pos+1);sub(/[[:space:]]+[#;].*$/,"",v);value=trim(v)}}
+        END {if(value!="") print value}' "$ini" 2>/dev/null) || return 1
+    os_support_valid_date "$value" || return 1
+    printf '%s\n' "$value"
+}
+
+# The date is inclusive; the next calendar day is the first expired day.
+lifecycle_warning() {
+    local label=$1 end=$2 today=$3 a b days unit=days
+    os_support_valid_date "$end" && os_support_valid_date "$today" || return 0
+    a=$(date -u -d "$today" +%s) || return 0
+    b=$(date -u -d "$end" +%s) || return 0
+    days=$(((b-a)/86400))
+    (( days == 1 || days == -1 )) && unit=day
+    if (( days < 0 )); then
+        printf 'red|%s ended %s (%d %s ago)\n' "$label" "$end" "$((-days))" "$unit"
+    elif (( days == 0 )); then
+        printf 'yellow|%s ends today (%s)\n' "$label" "$end"
+    elif (( days <= 30 )); then
+        printf 'yellow|%s ends %s (%d %s left)\n' "$label" "$end" "$days" "$unit"
+    fi
+    return 0
+}
+
+lifecycle_alerts() {
+    local ini=$1 today=$2 os_end=$3 os_name=$4 product branch end
+    [[ -z $os_end ]] || lifecycle_warning "$os_name support" "$os_end" "$today"
+    while IFS=$'\t' read -r product branch; do
+        [[ -n $product && -n $branch ]] || continue
+        end=$(lifecycle_date "$ini" "$product" "$branch") || continue
+        lifecycle_warning "$product $branch upstream support" "$end" "$today"
+    done < <(lifecycle_inventory | lifecycle_branches)
 }
 
 # Report guest vCPUs rather than claiming physical guest topology. On bare metal

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.0
+
+- Add OS and upstream software lifecycle alerts: yellow within 30 days, red after the last supported day.
+- Detect installed DEB/RPM software branches without repository lookups; omit unknown dates and deduplicate branches.
+- Replace `os-support.ini` with bundled `lifecycle.ini`, refreshed on update and removed on uninstall.
+
 ## 1.2.1
 
 - Add `-y` / `--yes` for noninteractive installation and updates; forward it to the downloaded installer, keep the update plan and all safety checks, and retain the default No for the optional BitrixVM menu change.

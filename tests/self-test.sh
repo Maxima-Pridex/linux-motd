@@ -69,4 +69,5 @@ bash tests/updates-test.sh
 
 bash tests/schedule-test.sh
 bash tests/os-support-test.sh
+bash tests/lifecycle-test.sh
 bash tests/installer-yes-test.sh

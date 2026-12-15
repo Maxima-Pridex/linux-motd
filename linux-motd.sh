@@ -127,7 +127,7 @@ if (( SHOW_CPU_MODEL )); then
 else cpu="CPU: $CPU_TOPOLOGY"; fi
 osline="OS: $(clean "$os")"; kernel="Kernel: $(uname -r)"; uptime="Uptime: ${days}d ${hours}h ${minutes}m"; load="Load: $l1 / $l5 / $l15"
 os_full=$osline; os_painted=$osline
-if support_end=$(os_support_date /etc/os-release /usr/share/distro-info "$BASE/os-support.ini") &&
+if support_end=$(os_support_date /etc/os-release /usr/share/distro-info "$BASE/lifecycle.ini") &&
     os_support_label "$support_end" "$(date +%F)"; then
     case $OS_SUPPORT_LEVEL in red) support_color=$RED;; yellow) support_color=$YELLOW;; *) support_color=$GREEN;; esac
     os_full+="  $OS_SUPPORT_TEXT"; os_painted+="  $support_color$OS_SUPPORT_TEXT$RESET"
@@ -305,11 +305,18 @@ if (( SHOW_FAILED_SERVICES )) && command -v systemctl >/dev/null; then
         while read -r unit _; do [[ $unit == *.service ]] && failed+=("$(clean "$unit")"); done <<< "$raw"
     fi
 fi
-if (( ${#warns[@]} || ${#alerts[@]} || ${#failed[@]} )); then
+eol_alerts=()
+mapfile -t eol_alerts < <(lifecycle_alerts "$BASE/lifecycle.ini" "$(date +%F)" "${support_end:-}" "$(clean "$os")")
+if (( ${#warns[@]} || ${#alerts[@]} || ${#failed[@]} || ${#eol_alerts[@]} )); then
     section 'System alerts'
     for entry in "${warns[@]}"; do IFS='|' read -r label p what <<< "$entry"; warning "$label" "$p" "$what"; done
     for alert in "${alerts[@]}"; do
         printf '%s%s%s\n' "$YELLOW" "$(motd_wrap_line "$cols" "WARNING: $alert")" "$RESET"
+    done
+    for entry in "${eol_alerts[@]}"; do
+        IFS='|' read -r level message <<< "$entry"
+        case $level in red) color=$RED; prefix=CRITICAL;; yellow) color=$YELLOW; prefix=WARNING;; *) continue;; esac
+        printf '%s%s%s\n' "$color" "$(motd_wrap_line "$cols" "$prefix: $message")" "$RESET"
     done
     for unit in "${failed[@]}"; do printf '%sFAILED: %s%s\n' "$RED" "$unit" "$RESET"; done
 fi

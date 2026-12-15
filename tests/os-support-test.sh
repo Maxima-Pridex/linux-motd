@@ -6,8 +6,8 @@ tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 mkdir "$tmp/data"
 release=$tmp/os-release
-ini=$tmp/os-support.ini
-cp os-support.ini "$ini"
+ini=$tmp/lifecycle.ini
+cp lifecycle.ini "$ini"
 check() {
     local expected=$1 actual
     actual=$(os_support_date "$release" "$tmp/data" "$ini") || actual=
@@ -29,11 +29,11 @@ printf 'ID=linuxmint\nVERSION_ID=22\nUBUNTU_CODENAME=jammy\nID_LIKE="ubuntu debi
 check ''
 printf 'ID=centos\nVERSION_ID=9\nSUPPORT_END=2027-02-30\n' > "$release"
 check 2027-05-31
-printf '[centos]\r\n 9 = 2028-02-29 ; comment\r\n' > "$ini"
+printf '[os:centos]\r\n 9 = 2028-02-29 ; comment\r\n' > "$ini"
 check 2028-02-29
-printf '[centos]\n9=2027-02-29\n' > "$ini"
+printf '[os:centos]\n9=2027-02-29\n' > "$ini"
 check ''
-printf '[centos]\n9=$(touch %s/executed)\n' "$tmp" > "$ini"
+printf '[os:centos]\n9=$(touch %s/executed)\n' "$tmp" > "$ini"
 check ''
 [[ ! -e $tmp/executed ]]
 rm "$ini"
@@ -47,12 +47,12 @@ done
 # Exercise the exact rendering path without collecting live host data.
 source <(sed -n '/^pair() {/,/^}/p' linux-motd.sh)
 render_os() {
-    source <(sed -n '/^os_full=\$osline; os_painted=\$osline/,/^fi$/p' linux-motd.sh | sed 's@/etc/os-release /usr/share/distro-info "$BASE/os-support.ini"@"$release" "$tmp/data" "$ini"@')
+    source <(sed -n '/^os_full=\$osline; os_painted=\$osline/,/^fi$/p' linux-motd.sh | sed 's@/etc/os-release /usr/share/distro-info "$BASE/lifecycle.ini"@"$release" "$tmp/data" "$ini"@')
 }
 # Fixed clock and fallback date make the color test deterministic.
 date() { if [[ $* == +%F ]]; then printf '%s\n' 2027-01-01; else command date "$@"; fi; }
 printf 'ID=centos\nVERSION_ID=9\n' > "$release"
-printf '[centos]\n9=2027-05-31\n' > "$ini"
+printf '[os:centos]\n9=2027-05-31\n' > "$ini"
 osline='OS: CentOS Stream 9'; kernel='Kernel: test'
 GREEN=$'\033[32m'; YELLOW=$'\033[33m'; RED=$'\033[31m'; RESET=$'\033[0m'
 render_os

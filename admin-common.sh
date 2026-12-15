@@ -8,7 +8,7 @@ MOTD_HOOK_DIR=/etc/update-motd.d
 LANDSCAPE=$MOTD_HOOK_DIR/50-landscape-sysinfo
 DEFAULT=/opt/linux-motd
 MARKER='# Managed by linux-motd'
-FILES=(common.sh linux-motd.sh collect-network-fs.sh collect-updates.sh admin-common.sh config.sh uninstall.sh install.sh README.md README.ru.md CHANGELOG.md LICENSE VERSION)
+FILES=(common.sh lifecycle.ini linux-motd.sh collect-network-fs.sh collect-updates.sh admin-common.sh config.sh uninstall.sh install.sh README.md README.ru.md CHANGELOG.md LICENSE VERSION)
 # Only root-controlled paths may contain code executed by root/profile.d.
 trusted_path() {
     local p=$1 owner mode

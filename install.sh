@@ -9,7 +9,7 @@ TIMER=/etc/systemd/system/linux-motd.timer
 LANDSCAPE=/etc/update-motd.d/50-landscape-sysinfo
 DEFAULT=/opt/linux-motd
 MARKER='# Managed by linux-motd'
-FILES=(common.sh linux-motd.sh collect-network-fs.sh collect-updates.sh admin-common.sh config.sh uninstall.sh install.sh README.md README.ru.md CHANGELOG.md LICENSE VERSION)
+FILES=(common.sh lifecycle.ini linux-motd.sh collect-network-fs.sh collect-updates.sh admin-common.sh config.sh uninstall.sh install.sh README.md README.ru.md CHANGELOG.md LICENSE VERSION)
 [[ $EUID == 0 ]] || { echo 'Run this installer as root (sudo).'; exit 1; }
 # --local is the private handoff used by pre-0.1.5 installers too.
 local_mode=0; assume_yes=0
@@ -69,7 +69,7 @@ fi
 # without recursively downloading itself. The parent owns temporary cleanup.
 if (( ! local_mode )); then
     complete=1
-    for f in "${FILES[@]}" config.conf os-support.ini; do
+    for f in "${FILES[@]}" config.conf; do
         [[ -f $SRC/$f && ! -L $SRC/$f ]] || complete=0
     done
     if [[ $complete == 0 || ( -n $DEST && $SRC == "$DEST" ) ]]; then
@@ -123,15 +123,15 @@ if [[ -z $DEST ]]; then
     trusted_path "$DEST" || { echo 'Use a root-owned, non-group/world-writable directory and safe path characters (letters, digits, spaces, . _ - /).' >&2; exit 1; }
     # Never replace files in a nonempty unrelated directory.
     if [[ -d $DEST && $DEST != "$SRC" ]]; then
-        [[ -z $(find "$DEST" -mindepth 1 -maxdepth 1 ! -name config.conf ! -name os-support.ini -print -quit) ]] || { echo "Choose an empty dedicated directory: $DEST" >&2; exit 1; }
+        [[ -z $(find "$DEST" -mindepth 1 -maxdepth 1 ! -name config.conf -print -quit) ]] || { echo "Choose an empty dedicated directory: $DEST" >&2; exit 1; }
         [[ ! -L $DEST/config.conf ]] || { echo "Unsafe config.conf" >&2; exit 1; }
     fi
 else echo "Using saved installation directory: $DEST"; fi
-for f in "${FILES[@]}" config.conf os-support.ini; do [[ -f $SRC/$f && ! -L $SRC/$f ]] || { echo "Missing source file: $f" >&2; exit 1; }; done
+for f in "${FILES[@]}" config.conf; do [[ -f $SRC/$f && ! -L $SRC/$f ]] || { echo "Missing source file: $f" >&2; exit 1; }; done
 for f in "${FILES[@]}"; do [[ $f != *.sh ]] || bash -n "$SRC/$f"; done
-# Preserve the administrator's fallback support dates, like configuration.
-if [[ -e $DEST/os-support.ini || -L $DEST/os-support.ini ]]; then
-    [[ -f $DEST/os-support.ini && ! -L $DEST/os-support.ini && $(stat -c '%u:%h' -- "$DEST/os-support.ini") == 0:1 ]] || { echo 'Unsafe os-support.ini' >&2; exit 1; }
+# Retire the old data file; never follow a link or remove a directory.
+if [[ -d $DEST/os-support.ini && ! -L $DEST/os-support.ini ]]; then
+    echo 'Unsafe legacy os-support.ini directory' >&2; exit 1
 fi
 # Validate the existing configuration before replacing any installed code.
 if [[ -e $DEST/config.conf || -L $DEST/config.conf ]]; then
@@ -159,7 +159,7 @@ if [[ -f $STATE/install-path ]]; then
     # Missing integration files or new configuration keys require repair even
     # when all managed program files are identical.
     if [[ ! -f $DEST/config.conf ]]; then changed=1; fi
-    if [[ ! -f $DEST/os-support.ini ]]; then printf '  ADDED      os-support.ini\n'; changed=1; fi
+    if [[ -e $DEST/os-support.ini || -L $DEST/os-support.ini ]]; then printf '  REMOVED    os-support.ini\n'; changed=1; fi
     for f in "$PROFILE" "$SERVICE" "$TIMER"; do
         [[ -f $f ]] || changed=1
     done
@@ -224,8 +224,7 @@ for f in "${FILES[@]}"; do
         tmp=$(mktemp "$DEST/.install.XXXXXX"); install -m "$mode" "$SRC/$f" "$tmp"; mv -fT -- "$tmp" "$DEST/$f"
     else chmod "$mode" "$DEST/$f"; chown root:root "$DEST/$f"; fi
 done
-if [[ ! -e $DEST/os-support.ini ]]; then install -m 0644 "$SRC/os-support.ini" "$DEST/os-support.ini"; fi
-chown root:root "$DEST/os-support.ini"; chmod 0644 "$DEST/os-support.ini"
+rm -f -- "$DEST/os-support.ini"
 if [[ ! -e $DEST/config.conf ]]; then install -m 0644 "$SRC/config.conf" "$DEST/config.conf"; fi
 [[ -f $DEST/config.conf && ! -L $DEST/config.conf ]] || { echo 'Unsafe config.conf'; exit 1; }
 chown root:root "$DEST/config.conf"; chmod 0644 "$DEST/config.conf"
