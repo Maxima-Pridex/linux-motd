@@ -170,16 +170,23 @@ if [[ -f $DEST/VERSION && -f $DEST/config.conf && $(cat "$DEST/VERSION") == 0.* 
 # before touching any installed file. This also covers offline source updates.
 if [[ -f $STATE/install-path ]]; then
     printf '\n===== AVAILABLE UPDATE =====\nInstalled: %s\nDownloaded: %s\n' "$(cat "$DEST/VERSION" 2>/dev/null || echo unknown)" "$(cat "$SRC/VERSION")"
+    # Group file changes by status, then sort names case-insensitively.
     changed=0
+    added_files=(); changed_files=(); removed_files=(); unchanged_files=()
     for f in "${FILES[@]}"; do
-        if [[ ! -f $DEST/$f ]]; then printf '  ADDED      %s\n' "$f"; changed=1
-        elif ! cmp -s -- "$SRC/$f" "$DEST/$f"; then printf '  CHANGED    %s\n' "$f"; changed=1
-        else printf '  UNCHANGED  %s\n' "$f"; fi
+        if [[ ! -f $DEST/$f ]]; then added_files+=("$f"); changed=1
+        elif ! cmp -s -- "$SRC/$f" "$DEST/$f"; then changed_files+=("$f"); changed=1
+        else unchanged_files+=("$f"); fi
     done
+    if [[ -e $DEST/os-support.ini || -L $DEST/os-support.ini ]]; then removed_files+=(os-support.ini); changed=1; fi
+    if (( migrate_bars )); then changed_files+=('config.conf: SHOW_BARS=1 -> 0 (new compact layout; can be re-enabled)'); fi
+    if (( ${#added_files[@]} )); then printf '  ADDED      %s\n' "${added_files[@]}" | sort -f; fi
+    if (( ${#changed_files[@]} )); then printf '  CHANGED    %s\n' "${changed_files[@]}" | sort -f; fi
+    if (( ${#removed_files[@]} )); then printf '  REMOVED    %s\n' "${removed_files[@]}" | sort -f; fi
+    if (( ${#unchanged_files[@]} )); then printf '  UNCHANGED  %s\n' "${unchanged_files[@]}" | sort -f; fi
     # Missing integration files or new configuration keys require repair even
     # when all managed program files are identical.
     if [[ ! -f $DEST/config.conf ]]; then changed=1; fi
-    if [[ -e $DEST/os-support.ini || -L $DEST/os-support.ini ]]; then printf '  REMOVED    os-support.ini\n'; changed=1; fi
     for f in "$PROFILE" "$SERVICE" "$TIMER"; do
         [[ -f $f ]] || changed=1
     done
@@ -225,7 +232,6 @@ if [[ -f $STATE/install-path ]]; then
         echo 'Already up to date. No files changed.'; exit 0
     fi
     printf 'Configuration and installation directory will be retained.\n'
-    if (( migrate_bars )); then printf '  CHANGED    config.conf: SHOW_BARS=1 -> 0 (new compact layout; can be re-enabled)\n'; fi
     if (( assume_yes )); then
         echo 'Applying the planned update (-y/--yes).'
     else

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.3
+
+- Group installer file changes as ADDED, CHANGED, REMOVED, UNCHANGED; sort each group alphabetically (case-insensitively).
+
 ## 1.3.2
 
 - Label non-ZRAM swap as `Swap` also when ZRAM is active; keep calculations and resource order unchanged.
