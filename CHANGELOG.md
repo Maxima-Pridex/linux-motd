@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.1
+
+- Explain the exact unsafe installation or administration path component, its ownership or permissions, without relaxing path checks.
+- Display memory resources in RAM, ZRAM, other swap order.
+- Group alerts as CRITICAL, FAILED, WARNING; show system alerts before software lifecycle alerts within each severity, and sort software and failed service names alphabetically.
+
 ## 1.3.0
 
 - Add OS and upstream software lifecycle alerts: yellow within 30 days, red after the last supported day.

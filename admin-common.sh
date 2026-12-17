@@ -12,12 +12,32 @@ FILES=(common.sh lifecycle.ini linux-motd.sh collect-network-fs.sh collect-updat
 # Only root-controlled paths may contain code executed by root/profile.d.
 trusted_path() {
     local p=$1 owner mode
-    [[ $p == /* && $p != / && $p =~ ^/[a-zA-Z0-9._/\ -]+$ ]] || return 1
+    if ! [[ $p == /* && $p != / && $p =~ ^/[a-zA-Z0-9._/\ -]+$ ]]; then
+        printf 'Unsafe path: %q (expected an absolute, non-root path with safe characters).\n' "$p" >&2
+        return 1
+    fi
     while :; do
         if [[ -e $p || -L $p ]]; then
-            [[ -d $p && ! -L $p ]] || return 1
-            read -r owner mode < <(stat -c '%u %a' -- "$p")
-            [[ $owner == 0 ]] && (( (8#$mode & 0022) == 0 )) || return 1
+            if [[ -L $p ]]; then
+                printf 'Unsafe path: %s is a symbolic link.\n' "$p" >&2
+                return 1
+            fi
+            if [[ ! -d $p ]]; then
+                printf 'Unsafe path: %s is not a directory.\n' "$p" >&2
+                return 1
+            fi
+            if ! read -r owner mode < <(stat -c '%u %a' -- "$p"); then
+                printf 'Unsafe path: cannot read ownership and permissions of %s.\n' "$p" >&2
+                return 1
+            fi
+            if [[ $owner != 0 ]]; then
+                printf 'Unsafe path: %s is not owned by root (owner: %s, UID: %s, mode: %s).\n' "$p" "$(stat -c '%U:%G' -- "$p" 2>/dev/null || echo unknown)" "$owner" "$mode" >&2
+                return 1
+            fi
+            if (( (8#$mode & 0022) != 0 )); then
+                printf 'Unsafe path: %s is group/world-writable (mode: %s).\n' "$p" "$mode" >&2
+                return 1
+            fi
         fi
         [[ $p == / ]] && break
         p=${p%/*}; [[ -n $p ]] || p=/

@@ -109,6 +109,41 @@ render_resources() {
 }
 warning() { local label=$1 pct=$2 what=$3; if (( pct >= CRIT_PERCENT )); then printf '%sCRITICAL: %s %s %s%%%s\n' "$RED" "$(clean "$label")" "$what" "$pct" "$RESET"; elif (( pct >= WARN_PERCENT )); then printf '%sWARNING: %s %s %s%%%s\n' "$YELLOW" "$(clean "$label")" "$what" "$pct" "$RESET"; fi; }
 
+render_alerts() {
+    local severity entry label p what level message alert unit color prefix
+    section 'System alerts'
+    # CRITICAL, FAILED, WARNING; system messages precede software lifecycle alerts.
+    for severity in red yellow; do
+        if [[ $severity == yellow ]]; then
+            while IFS= read -r unit; do
+                [[ -n $unit ]] || continue
+                printf '%sFAILED: %s%s\n' "$RED" "$unit" "$RESET"
+            done < <(printf '%s\n' "${failed[@]}" | LC_ALL=C sort -f)
+        fi
+        for entry in "${warns[@]}"; do
+            IFS='|' read -r label p what <<< "$entry"
+            if (( p >= CRIT_PERCENT )); then
+                [[ $severity == red ]] || continue
+            else
+                [[ $severity == yellow ]] || continue
+            fi
+            warning "$label" "$p" "$what"
+        done
+        if [[ $severity == yellow ]]; then
+            for alert in "${alerts[@]}"; do
+                printf '%s%s%s\n' "$YELLOW" "$(motd_wrap_line "$cols" "WARNING: $alert")" "$RESET"
+            done
+        fi
+        case $severity in red) color=$RED; prefix=CRITICAL;; yellow) color=$YELLOW; prefix=WARNING;; esac
+        # OS lifecycle is a system alert. Sort software by product name, not severity or date.
+        while IFS='|' read -r level message; do
+            [[ $level == "$severity" ]] || continue
+            printf '%s%s%s\n' "$color" "$(motd_wrap_line "$cols" "$prefix: $message")" "$RESET"
+        done < <(printf '%s\n' "${os_eol_alerts[@]}"; printf '%s\n' "${eol_alerts[@]}" | LC_ALL=C sort -f -t '|' -k2)
+    done
+    return 0
+}
+
 os=$(awk -F= '$1=="PRETTY_NAME" {v=substr($0,index($0,"=")+1); gsub(/^"|"$/,"",v); print v; exit}' /etc/os-release 2>/dev/null)
 [[ -n $os ]] || os=Linux
 read -r up _ < /proc/uptime; up=${up%%.*}; days=$((up/86400)); hours=$((up%86400/3600)); minutes=$((up%3600/60))
@@ -149,10 +184,6 @@ if (( SHOW_ZRAM && st > 0 )); then
 fi
 # /proc/meminfo and /proc/swaps can change between reads. Avoid inconsistent subtraction.
 if (( zt > st || zu > st-sf || zt-zu > sf || zu > zt )); then zt=0; zu=0; fi
-if (( st-zt > 0 )); then
-    dt=$((st-zt)); du=$((st-sf-zu)); p=$((du*100/dt)); name=Swap; (( zt > 0 )) && name='Swap (other)'
-    usage_line "$name" "$((du*1024))" "$((dt*1024))" "$(((dt-du)*1024))" "$p"; (( p >= WARN_PERCENT )) && warns+=("$name|$p|usage")
-elif (( st == 0 )); then status_row Swap 'Not configured' "$DIM"; fi
 if (( zt > 0 )); then
     p=$((zu*100/zt)); detail_parts=()
     if (( ${#algorithms[@]} )); then detail_parts+=("$(printf '%s\n' "${algorithms[@]}" | sort -u | paste -sd/ -)"); fi
@@ -167,6 +198,10 @@ if (( zt > 0 )); then
     [[ -z $detail ]] || detail="($detail)"
     usage_line ZRAM "$((zu*1024))" "$((zt*1024))" "$(((zt-zu)*1024))" "$p" '' "$detail"; (( p >= WARN_PERCENT )) && warns+=("ZRAM|$p|usage")
 fi
+if (( st-zt > 0 )); then
+    dt=$((st-zt)); du=$((st-sf-zu)); p=$((du*100/dt)); name=Swap; (( zt > 0 )) && name='Swap (other)'
+    usage_line "$name" "$((du*1024))" "$((dt*1024))" "$(((dt-du)*1024))" "$p"; (( p >= WARN_PERCENT )) && warns+=("$name|$p|usage")
+elif (( st == 0 )); then status_row Swap 'Not configured' "$DIM"; fi
 memory_count=${#labels[@]}
 read_mounts
 now=$(date +%s); shown=0
@@ -305,19 +340,13 @@ if (( SHOW_FAILED_SERVICES )) && command -v systemctl >/dev/null; then
         while read -r unit _; do [[ $unit == *.service ]] && failed+=("$(clean "$unit")"); done <<< "$raw"
     fi
 fi
-eol_alerts=()
-mapfile -t eol_alerts < <(lifecycle_alerts "$BASE/lifecycle.ini" "$(date +%F)" "${support_end:-}" "$(clean "$os")")
-if (( ${#warns[@]} || ${#alerts[@]} || ${#failed[@]} || ${#eol_alerts[@]} )); then
-    section 'System alerts'
-    for entry in "${warns[@]}"; do IFS='|' read -r label p what <<< "$entry"; warning "$label" "$p" "$what"; done
-    for alert in "${alerts[@]}"; do
-        printf '%s%s%s\n' "$YELLOW" "$(motd_wrap_line "$cols" "WARNING: $alert")" "$RESET"
-    done
-    for entry in "${eol_alerts[@]}"; do
-        IFS='|' read -r level message <<< "$entry"
-        case $level in red) color=$RED; prefix=CRITICAL;; yellow) color=$YELLOW; prefix=WARNING;; *) continue;; esac
-        printf '%s%s%s\n' "$color" "$(motd_wrap_line "$cols" "$prefix: $message")" "$RESET"
-    done
-    for unit in "${failed[@]}"; do printf '%sFAILED: %s%s\n' "$RED" "$unit" "$RESET"; done
+os_eol_alerts=(); eol_alerts=()
+lifecycle_today=$(date +%F)
+if [[ -n ${support_end:-} ]]; then
+    mapfile -t os_eol_alerts < <(lifecycle_warning "$(clean "$os") support" "$support_end" "$lifecycle_today")
+fi
+mapfile -t eol_alerts < <(lifecycle_alerts "$BASE/lifecycle.ini" "$lifecycle_today" '' "$(clean "$os")")
+if (( ${#warns[@]} || ${#alerts[@]} || ${#failed[@]} || ${#os_eol_alerts[@]} || ${#eol_alerts[@]} )); then
+    render_alerts
 fi
 printf '\n'
