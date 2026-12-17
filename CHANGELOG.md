@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.2
+
+- Label non-ZRAM swap as `Swap` also when ZRAM is active; keep calculations and resource order unchanged.
+
 ## 1.3.1
 
 - Explain the exact unsafe installation or administration path component, its ownership or permissions, without relaxing path checks.

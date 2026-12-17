@@ -57,7 +57,7 @@ for scenario in both zram disk none; do
         warns=()
         usage_line RAM 1000 2000 1000 50
         case $scenario in
-            both) st=1000; sf=50; zt=500; zu=475; expected='RAM ZRAM Swap (other)' ;;
+            both) st=1000; sf=50; zt=500; zu=475; expected='RAM ZRAM Swap' ;;
             zram) st=500; sf=25; zt=500; zu=475; expected='RAM ZRAM' ;;
             disk) st=500; sf=25; zt=0; zu=0; expected='RAM Swap' ;;
             none) st=0; sf=0; zt=0; zu=0; expected='RAM Swap' ;;

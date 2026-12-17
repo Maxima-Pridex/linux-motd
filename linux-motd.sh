@@ -199,7 +199,7 @@ if (( zt > 0 )); then
     usage_line ZRAM "$((zu*1024))" "$((zt*1024))" "$(((zt-zu)*1024))" "$p" '' "$detail"; (( p >= WARN_PERCENT )) && warns+=("ZRAM|$p|usage")
 fi
 if (( st-zt > 0 )); then
-    dt=$((st-zt)); du=$((st-sf-zu)); p=$((du*100/dt)); name=Swap; (( zt > 0 )) && name='Swap (other)'
+    dt=$((st-zt)); du=$((st-sf-zu)); p=$((du*100/dt)); name=Swap
     usage_line "$name" "$((du*1024))" "$((dt*1024))" "$(((dt-du)*1024))" "$p"; (( p >= WARN_PERCENT )) && warns+=("$name|$p|usage")
 elif (( st == 0 )); then status_row Swap 'Not configured' "$DIM"; fi
 memory_count=${#labels[@]}
