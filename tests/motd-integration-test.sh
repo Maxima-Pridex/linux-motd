@@ -62,11 +62,11 @@ fi
 # Evaluate the actual ZRAM detail block with deterministic /proc-like values.
 source <(sed -n '/^human() {/,/^clean() /{ /^clean() /!p; }' linux-motd.sh)
 usage_line() { rendered_detail=$7; }
-WARN_PERCENT=80; warns=(); zt=1024; zstats=0; algorithms=(lzo-rle)
+WARN_PERCENT=80; warns=(); zt=1024; zstats=0; zram_ram_denied=0; zram_alg_denied=0; swap_denied=0; algorithms=(lzo-rle)
 block=$(sed -n '/^if (( zt > 0 )); then$/,/^memory_count=/{ /^memory_count=/!p; }' linux-motd.sh)
-zu=0; orig=4096; physical=12288; eval "$block"$'\n:'
+st=$zt; sf=$zt; zu=0; orig=4096; physical=12288; eval "$block"$'\n:'
 [[ $rendered_detail == '(lzo-rle, RAM: 12 KiB)' ]]
-zu=1; orig=4096; physical=2048; eval "$block"$'\n:'
+zu=1; sf=$((zt-zu)); orig=4096; physical=2048; eval "$block"$'\n:'
 [[ $rendered_detail == '(lzo-rle, Ratio: 2.0, RAM: 2 KiB)' ]]
 printf 'PASS: empty ZRAM suppresses ratio; nonempty ZRAM retains ratio even at rounded 0%%.\n'
 # Ubuntu presentation hooks: exercise the actual group helper without touching /etc.

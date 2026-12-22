@@ -2,10 +2,10 @@
 
 [Русская документация](README.ru.md)
 
-Lightweight Linux resource summary for interactive SSH administrator logins.
+Lightweight Linux resource summary for interactive SSH logins.
 No external APIs at login, extra packages, or permanently running collector process.
 
-**Version 1.3.0 — compact adaptive layout, ZRAM, update schedules, OS/software EOL alerts and noninteractive installation.** Targets Ubuntu 22.04+, CentOS Stream 9,
+**Version 1.4.0 — interactive SSH summary for all users, ZRAM, update schedules and OS/software EOL alerts.** Targets Ubuntu 22.04+, CentOS Stream 9,
 Debian 12+, Rocky Linux 9 and AlmaLinux 9 with Bash and systemd. Tested in a
 Debian container and with simulated mounts/installer; live SSH/systemd and
 network filesystem failure tests on target servers are still required.
@@ -63,8 +63,7 @@ update; changing the default does not relocate an existing installation. The ins
 (Bash, coreutils, util-linux, awk); `ip` is optional for IP output. It does not
 install packages. The destination and its ancestors must be root-owned and not
 writable by group/others. Paths may contain ASCII letters, numbers, spaces,
-periods, underscores, hyphens and slashes. Use a separate directory accessible to the intended
-administrator accounts (e.g. not under `/root` for non-root administrators).
+periods, underscores, hyphens and slashes. Use a separate directory accessible to all intended users (e.g. not under `/root`).
 On BitrixVM with an active standard login menu, an additional optional prompt
 is shown (see below).
 
@@ -144,8 +143,9 @@ Other third-party login menus are not modified.
 ## Operation
 
 - Automatic output is limited to interactive SSH login shells that source
-  `/etc/profile.d`, for root or members of `sudo` or `wheel` (configurable).
-  Manual execution is allowed for other users. No PAM or SSH configuration is
+  `/etc/profile.d`, for all users. The summary runs with the logged-in user's
+  permissions; no sudo is needed. Explicit access errors are labeled
+  `Permission denied` (or `Denied` in compact fields). No PAM or SSH configuration is
   modified. Other shells (e.g. fish) are not supported for automatic output.
 - Ubuntu's standard `50-landscape-sysinfo` hook is disabled system-wide while
   installed. On Ubuntu, `00-header`, `10-help-text` and `91-release-upgrade` are also
@@ -190,8 +190,8 @@ Other third-party login menus are not modified.
 
 Run `sudo bash /opt/linux-motd/config.sh` to edit `config.conf` in the installation directory, validate the edited copy and apply settings. `0` and `1` toggle features.
 Defaults: warning 80%, critical 90%, 20-character bars, network interval 300s,
-colors, IP, CPU model and network filesystems enabled; bars disabled (`SHOW_BARS=0`). `ADMIN_GROUPS` is a
-space-separated list of group names without spaces. The configuration editor reapplies timers when interval or integration settings change. `SHOW_NETWORK_FS=0`
+colors, IP, CPU model and network filesystems enabled; bars disabled (`SHOW_BARS=0`).
+Since 1.4.0, the obsolete `ADMIN_GROUPS` setting is removed during upgrades. The configuration editor reapplies timers when interval or integration settings change. `SHOW_NETWORK_FS=0`
 causes the dispatcher to exit without collecting.
 
 ### OS support dates

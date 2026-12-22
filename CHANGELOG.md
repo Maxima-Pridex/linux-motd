@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.4.0
+
+- Show the summary for all interactive SSH users, without group checks or elevated privileges. Remove the obsolete ADMIN_GROUPS setting on upgrade.
+- Distinguish explicit permission failures from missing or unavailable data.
+
 ## 1.3.3
 
 - Group installer file changes as ADDED, CHANGED, REMOVED, UNCHANGED; sort each group alphabetically (case-insensitively).

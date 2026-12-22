@@ -10,7 +10,6 @@ SHOW_COLORS=1
 SHOW_NETWORK_FS=1
 SHOW_IP=1
 SHOW_CPU_MODEL=1
-ADMIN_GROUPS='sudo wheel'
 SHOW_SYSTEM_TIME=1
 SHOW_UPDATES=1
 SHOW_FAILED_SERVICES=1
@@ -28,7 +27,6 @@ load_config() {
             WARN_PERCENT|CRIT_PERCENT) [[ $val =~ ^[0-9]{1,3}$ ]] && (( 10#$val <= 100 )) && printf -v "$key" '%d' "$((10#$val))";;
             BAR_WIDTH) [[ $val =~ ^[0-9]{1,2}$ ]] && (( 10#$val >= 5 && 10#$val <= 40 )) && BAR_WIDTH=$((10#$val));;
             SHOW_BARS|SHOW_COLORS|SHOW_NETWORK_FS|SHOW_IP|SHOW_CPU_MODEL|SHOW_SYSTEM_TIME|SHOW_UPDATES|SHOW_FAILED_SERVICES|SHOW_REBOOT_REQUIRED|SHOW_PROJECT_URL|SHOW_ZRAM) [[ $val == 0 || $val == 1 ]] && printf -v "$key" '%s' "$val";;
-            ADMIN_GROUPS) [[ $val =~ ^[a-zA-Z0-9_.\ -]+$ ]] && ADMIN_GROUPS=$val;;
         esac
     done < "$file"
     if (( WARN_PERCENT >= CRIT_PERCENT )); then WARN_PERCENT=80; CRIT_PERCENT=90; fi
@@ -103,10 +101,10 @@ os_support_label() {
 lifecycle_inventory() {
     if command -v dpkg-query >/dev/null; then
         local raw
-        raw=$(timeout -k 1s 2s dpkg-query -W -f='${db:Status-Status}\t${binary:Package}\t${Version}\n' 2>/dev/null) || return 0
+        raw=$(motd_capture timeout -k 1s 2s dpkg-query -W -f='${db:Status-Status}\t${binary:Package}\t${Version}\n') || return $?
         printf '%s\n' "$raw" | awk -F '\t' '$1=="installed" {print $2 "\t" $3}'
     elif command -v rpm >/dev/null; then
-        timeout -k 1s 2s rpm -qa --qf '%{NAME}\t%{VERSION}\n' 2>/dev/null || true
+        motd_capture timeout -k 1s 2s rpm -qa --qf '%{NAME}\t%{VERSION}\n'
     fi
 }
 
@@ -162,13 +160,16 @@ lifecycle_warning() {
 }
 
 lifecycle_alerts() {
-    local ini=$1 today=$2 os_end=$3 os_name=$4 product branch end
+    local ini=$1 today=$2 os_end=$3 os_name=$4 product branch end inventory
     [[ -z $os_end ]] || lifecycle_warning "$os_name support" "$os_end" "$today"
+    if inventory=$(lifecycle_inventory); then :
+    elif (( $? == 2 )); then printf 'yellow|Software lifecycle: Permission denied\n'; return 0
+    else return 0; fi
     while IFS=$'\t' read -r product branch; do
         [[ -n $product && -n $branch ]] || continue
         end=$(lifecycle_date "$ini" "$product" "$branch") || continue
         lifecycle_warning "$product $branch upstream support" "$end" "$today"
-    done < <(lifecycle_inventory | lifecycle_branches)
+    done < <(printf '%s\n' "$inventory" | lifecycle_branches)
 }
 
 # Report guest vCPUs rather than claiming physical guest topology. On bare metal
@@ -217,9 +218,10 @@ layout_column() {
 # /proc mountinfo is kernel data: reading it never stats mounted filesystems.
 # Parse before any stat; even local mounts below a remote/autofs mount are deferred.
 read_mounts() {
-    local file=${1:-/proc/self/mountinfo} line i j n target source type mode ancestor
+    local file=${1:-/proc/self/mountinfo} line i j n target source type mode ancestor raw
     local -a f=() all_target=() all_source=() all_type=() all_id=() all_mode=()
     M_TARGET=(); M_SOURCE=(); M_TYPE=(); M_ID=(); M_MODE=()
+    raw=$(motd_capture cat -- "$file") || return $?
     while IFS= read -r line; do
         IFS=' ' read -r -a f <<< "$line"
         n=${#f[@]}; (( n >= 10 )) || continue
@@ -238,7 +240,7 @@ read_mounts() {
         # All entries stay available for ancestor checks, even hidden entries.
         all_target+=("$target"); all_source+=("$source"); all_type+=("$type")
         all_id+=("${f[0]}:${f[2]}:${f[3]}"); all_mode+=("$mode")
-    done < "$file"
+    done <<< "$raw"
     for i in "${!all_target[@]}"; do
         target=${all_target[i]}; source=${all_source[i]}; type=${all_type[i]}; mode=${all_mode[i]}
         [[ $mode == local || $mode == remote ]] || continue
@@ -266,10 +268,25 @@ read_mounts() {
 mount_key() { local hash; hash=$(printf '%s' "$1" | sha256sum); printf '%s' "${hash%% *}"; }
 mount_sig() { local hash; hash=$(printf '%s\0' "$1" "$2" "$3" "$4" | sha256sum); printf '%s' "${hash%% *}"; }
 
+# Return 2 only for explicit permission errors; other failures return 1.
+motd_permission_error() {
+    case ${1,,} in
+        *'permission denied'*|*'operation not permitted'*|*'access denied'*|*'accessdenied'*|*'access is denied'*) return 0;;
+        *) return 1;;
+    esac
+}
+
+motd_capture() {
+    local output
+    if output=$(LC_ALL=C "$@" 2>&1); then printf '%s' "$output"; return 0; fi
+    if motd_permission_error "$output"; then return 2; fi
+    return 1
+}
+
 # stat -f touches only the explicit path. Percent matches df's available-block basis.
 fs_stats() {
     local raw bs blocks free avail inodes ifree total used available pct ipct denom
-    raw=$(LC_ALL=C stat -f -c '%S %b %f %a %c %d' -- "$1" 2>/dev/null) || return 1
+    raw=$(motd_capture stat -f -c '%S %b %f %a %c %d' -- "$1") || return $?
     read -r bs blocks free avail inodes ifree <<< "$raw"
     local v; for v in "$bs" "$blocks" "$free" "$avail"; do [[ $v =~ ^[0-9]+$ ]] || return 1; done
     (( bs > 0 && blocks >= free && free >= avail )) || return 1
@@ -283,10 +300,10 @@ fs_stats() {
 
 # Cache is data, never sourced. A cache entry is scoped to a mount identity.
 read_cache() {
-    local file=$1 expected=$2 extra
+    local file=$1 expected=$2 extra raw
     C_SIG= C_OK=0 C_ATTEMPT=0 C_STATUS= C_TOTAL=0 C_USED=0 C_AVAIL=0 C_PCT=0 C_INODE=-1
-    [[ -r $file ]] || return 1
-    read -r C_SIG C_OK C_ATTEMPT C_STATUS C_TOTAL C_USED C_AVAIL C_PCT C_INODE extra < "$file" || return 1
+    raw=$(motd_capture cat -- "$file") || return $?
+    read -r C_SIG C_OK C_ATTEMPT C_STATUS C_TOTAL C_USED C_AVAIL C_PCT C_INODE extra <<< "$raw" || return 1
     [[ $C_SIG == "$expected" && -z $extra && $C_STATUS =~ ^(ok|error|collecting)$ ]] || return 1
     local v; for v in "$C_OK" "$C_ATTEMPT" "$C_TOTAL" "$C_USED" "$C_AVAIL" "$C_PCT"; do [[ $v =~ ^(0|[1-9][0-9]{0,18})$ ]] || return 1; done
     [[ $C_INODE =~ ^(-1|0|[1-9][0-9]{0,2})$ ]] || return 1
@@ -307,6 +324,7 @@ validate_config() {
             WARN_PERCENT|CRIT_PERCENT) [[ $val =~ ^[0-9]{1,3}$ ]] && ((10#$val<=100)) || return 1; if [[ $key == WARN_PERCENT ]]; then warn=$((10#$val)); else crit=$((10#$val)); fi;;
             BAR_WIDTH) [[ $val =~ ^[0-9]{1,2}$ ]] && ((10#$val>=5 && 10#$val<=40)) || return 1;;
             SHOW_BARS|SHOW_COLORS|SHOW_NETWORK_FS|SHOW_IP|SHOW_CPU_MODEL|SHOW_SYSTEM_TIME|SHOW_UPDATES|SHOW_FAILED_SERVICES|SHOW_REBOOT_REQUIRED|SHOW_PROJECT_URL|SHOW_ZRAM) [[ $val == 0 || $val == 1 ]] || return 1;;
+            # Accepted only for validation of old configurations during upgrade.
             ADMIN_GROUPS) [[ $val =~ ^[a-zA-Z0-9_.\ -]+$ ]] || return 1;;
             *) echo "Unknown setting: $key" >&2; return 1;;
         esac
@@ -479,7 +497,7 @@ PYAPT
 motd_unit_snapshot() {
     LC_ALL=C timeout -k 1s 1s systemctl --no-pager show \
         -p Id -p LoadState -p ActiveState -p SubState -p NextElapseUSecRealtime \
-        -p Triggers -p ExecStart -- "$@" 2>/dev/null
+        -p Triggers -p ExecStart -- "$@" 2>&1
 }
 
 motd_timer_date() {
@@ -563,7 +581,9 @@ motd_update_schedule() {
     else printf 'Unknown'; return; fi
     if ! command -v systemctl >/dev/null; then printf 'Unknown'; return; fi
     # systemctl may return nonzero for a missing unit while supplying other records.
-    raw=$(motd_unit_snapshot "${units[@]}") || :
+    if ! raw=$(motd_unit_snapshot "${units[@]}"); then
+        if motd_permission_error "$raw"; then printf 'Permission denied'; return; fi
+    fi
     # Records can be returned in any property order. Store each complete record.
     local rec_load= rec_state= rec_time= rec_trigger= rec_exec=
     while IFS='=' read -r key value; do
@@ -590,7 +610,9 @@ motd_update_schedule() {
     if (( timer_failed )); then printf 'Timer failed'; return; fi
     if (( active_count == 0 )); then printf 'Disabled'; return; fi
     if [[ $manager == apt ]]; then
-        cfg=$(LC_ALL=C timeout -k 1s 1s apt-config dump 2>/dev/null) || { printf 'Unknown'; return; }
+        if cfg=$(motd_capture timeout -k 1s 1s apt-config dump); then :
+        elif (( $? == 2 )); then printf 'Permission denied'; return
+        else printf 'Unknown'; return; fi
         if ! motd_bool "$(motd_apt_value APT::Periodic::Enable 1 "$cfg")"; then printf 'Disabled'; return; fi
         periodic_check=$(motd_apt_value APT::Periodic::Update-Package-Lists 0 "$cfg")
         periodic_install=$(motd_apt_value APT::Periodic::Unattended-Upgrade 0 "$cfg")
@@ -631,7 +653,10 @@ motd_update_schedule() {
         [[ ${triggers[$selected]:-} == "${selected%.timer}.service" ]] || { printf 'Unknown'; return; }
         t=$(motd_timer_date "${times[$selected]:-}")
         cfg=${1:-/etc/dnf/automatic.conf}
-        if [[ ! -r $cfg ]]; then printf 'Unknown'; return; fi
+        if ! raw=$(cat -- "$cfg" 2>&1); then
+            if motd_permission_error "$raw"; then printf 'Permission denied'; else printf 'Unknown'; fi
+            return
+        fi
         apply=$(motd_dnf_value "$cfg" apply_updates no) || { printf 'Unknown'; return; }
         download=$(motd_dnf_value "$cfg" download_updates yes) || { printf 'Unknown'; return; }
         reboot=$(motd_dnf_value "$cfg" reboot never) || { printf 'Unknown'; return; }

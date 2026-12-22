@@ -114,6 +114,15 @@ sed -i '/Id=dnf-automatic.timer/,/^$/s/ActiveState=inactive/ActiveState=active/'
 assert_equal "$(motd_update_schedule "$work/dnf")" 'Multiple active timers'
 dnf_units dnf-automatic.timer
 assert_equal "$(motd_update_schedule "$work/missing")" 'Unknown'
+if (( EUID != 0 )); then
+    chmod 000 "$work/dnf"
+    assert_equal "$(motd_update_schedule "$work/dnf")" 'Permission denied'
+    chmod 600 "$work/dnf"
+fi
+(
+    motd_unit_snapshot() { printf 'Failed to connect to bus: Permission denied\n'; return 1; }
+    assert_equal "$(motd_update_schedule)" 'Permission denied'
+)
 
 # Actual scheduled shutdown data is distinct from automatic reboot policy.
 usec="$(date -d '2026-12-15 04:00:00' +%s)000000"

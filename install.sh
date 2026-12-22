@@ -165,6 +165,8 @@ done
 # The 1.0 layout deliberately disables legacy bars once, with approval.
 # Subsequent versions preserve an administrator's explicit choice.
 migrate_bars=0
+migrate_admin_groups=0
+if [[ -f $DEST/config.conf ]] && grep -q '^ADMIN_GROUPS=' "$DEST/config.conf"; then migrate_admin_groups=1; fi
 if [[ -f $DEST/VERSION && -f $DEST/config.conf && $(cat "$DEST/VERSION") == 0.* ]] && grep -Fxq 'SHOW_BARS=1' "$DEST/config.conf"; then migrate_bars=1; fi
 # Plan using THIS (fresh) installer's complete inventory, after validation and
 # before touching any installed file. This also covers offline source updates.
@@ -180,6 +182,7 @@ if [[ -f $STATE/install-path ]]; then
     done
     if [[ -e $DEST/os-support.ini || -L $DEST/os-support.ini ]]; then removed_files+=(os-support.ini); changed=1; fi
     if (( migrate_bars )); then changed_files+=('config.conf: SHOW_BARS=1 -> 0 (new compact layout; can be re-enabled)'); fi
+    if (( migrate_admin_groups )); then changed_files+=('config.conf: remove ADMIN_GROUPS (all interactive SSH users)'); changed=1; fi
     if (( ${#added_files[@]} )); then printf '  ADDED      %s\n' "${added_files[@]}" | sort -f; fi
     if (( ${#changed_files[@]} )); then printf '  CHANGED    %s\n' "${changed_files[@]}" | sort -f; fi
     if (( ${#removed_files[@]} )); then printf '  REMOVED    %s\n' "${removed_files[@]}" | sort -f; fi
@@ -254,9 +257,14 @@ rm -f -- "$DEST/os-support.ini"
 if [[ ! -e $DEST/config.conf ]]; then install -m 0644 "$SRC/config.conf" "$DEST/config.conf"; fi
 [[ -f $DEST/config.conf && ! -L $DEST/config.conf ]] || { echo 'Unsafe config.conf'; exit 1; }
 chown root:root "$DEST/config.conf"; chmod 0644 "$DEST/config.conf"
-if [[ $SRC != "$DEST" ]]; then
+if [[ $SRC != "$DEST" ]] || (( migrate_admin_groups )); then
     tmp=$(mktemp "$DEST/.config.XXXXXX")
-    if (( migrate_bars )); then sed 's/^SHOW_BARS=1$/SHOW_BARS=0/' "$DEST/config.conf" > "$tmp"; else cat "$DEST/config.conf" > "$tmp"; fi
+    sed_args=()
+    if (( migrate_bars )); then sed_args+=(-e 's/^SHOW_BARS=1$/SHOW_BARS=0/'); fi
+    if (( migrate_admin_groups )); then
+        sed_args+=(-e '/^ADMIN_GROUPS=/d' -e '/^# Space-separated local\/domain groups allowed to see the automatic SSH summary\.$/d' -e '/^# root is always allowed\.$/d')
+    fi
+    if (( ${#sed_args[@]} )); then sed "${sed_args[@]}" "$DEST/config.conf" > "$tmp"; else cat "$DEST/config.conf" > "$tmp"; fi
     for key in SHOW_SYSTEM_TIME SHOW_UPDATES SHOW_FAILED_SERVICES SHOW_REBOOT_REQUIRED SHOW_PROJECT_URL SHOW_ZRAM UPDATE_CHECK_INTERVAL; do
         if ! grep -q "^${key}=" "$DEST/config.conf"; then printf '\n'; grep -m1 "^${key}=" "$SRC/config.conf"; fi
     done >> "$tmp"

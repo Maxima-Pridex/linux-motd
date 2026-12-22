@@ -6,7 +6,7 @@ grep -Fxq 'DEFAULT=/opt/linux-motd' install.sh
 source ./common.sh
 validate_config ./config.conf
 load_config ./config.conf
-[[ $NETWORK_INTERVAL == 300 && $ADMIN_GROUPS == 'sudo wheel' && $SHOW_BARS == 0 ]]
+[[ $NETWORK_INTERVAL == 300 && $SHOW_BARS == 0 ]]
 tmp=$(mktemp -d); trap 'rm -rf -- "$tmp"' EXIT
 cat > "$tmp/mountinfo" <<'MOUNTS'
 20 1 8:1 / / rw - ext4 /dev/sda1 rw
@@ -71,3 +71,5 @@ bash tests/schedule-test.sh
 bash tests/os-support-test.sh
 bash tests/lifecycle-test.sh
 bash tests/installer-yes-test.sh
+
+bash tests/all-users-test.sh

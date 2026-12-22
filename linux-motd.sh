@@ -5,12 +5,6 @@ source "$BASE/common.sh"
 load_config "$BASE/config.conf"
 if [[ ${1:-} == --login ]]; then
     [[ -n ${SSH_TTY:-} && -n ${SSH_CONNECTION:-} && -t 0 && -t 1 ]] || exit 0
-    if (( EUID != 0 )); then
-        groups=$(timeout 1s id -Gn 2>/dev/null) || exit 0
-        allowed=0
-        for group in $ADMIN_GROUPS; do [[ " $groups " == *" $group "* ]] && allowed=1; done
-        (( allowed )) || exit 0
-    fi
 elif [[ $# != 0 ]]; then
     echo 'Usage: linux-motd.sh [--login]' >&2; exit 2
 fi
@@ -167,27 +161,42 @@ if support_end=$(os_support_date /etc/os-release /usr/share/distro-info "$BASE/l
     case $OS_SUPPORT_LEVEL in red) support_color=$RED;; yellow) support_color=$YELLOW;; *) support_color=$GREEN;; esac
     os_full+="  $OS_SUPPORT_TEXT"; os_painted+="  $support_color$OS_SUPPORT_TEXT$RESET"
 fi
-read -r mt ma st sf < <(awk '/^MemTotal:/ {mt=$2} /^MemAvailable:/ {ma=$2} /^SwapTotal:/ {st=$2} /^SwapFree:/ {sf=$2} END {print mt+0,ma+0,st+0,sf+0}' /proc/meminfo)
+mt=0; ma=0; st=0; sf=0; mem_denied=0
+if raw=$(motd_capture awk '/^MemTotal:/ {mt=$2} /^MemAvailable:/ {ma=$2} /^SwapTotal:/ {st=$2} /^SwapFree:/ {sf=$2} END {print mt+0,ma+0,st+0,sf+0}' /proc/meminfo); then
+    read -r mt ma st sf <<< "$raw"
+elif (( $? == 2 )); then mem_denied=1; fi
 warns=()
-if (( mt > 0 )); then p=$(((mt-ma)*100/mt)); usage_line RAM "$(((mt-ma)*1024))" "$((mt*1024))" "$((ma*1024))" "$p"; (( p >= WARN_PERCENT )) && warns+=("RAM|$p|usage"); fi
+if (( mem_denied )); then status_row RAM 'Permission denied' "$YELLOW"
+elif (( mt > 0 )); then p=$(((mt-ma)*100/mt)); usage_line RAM "$(((mt-ma)*1024))" "$((mt*1024))" "$((ma*1024))" "$p"; (( p >= WARN_PERCENT )) && warns+=("RAM|$p|usage"); fi
 # Split active zram swap devices from other swap, not from RAM usage.
 zt=0; zu=0; orig=0; physical=0; zstats=0; algorithms=()
+swap_denied=$mem_denied; zram_ram_denied=0; zram_alg_denied=0
 if (( SHOW_ZRAM && st > 0 )); then
+    if swaps=$(motd_capture cat /proc/swaps); then
     while read -r dev typ total used priority; do
         [[ $dev =~ ^/dev/zram[0-9]+$ && $total =~ ^[0-9]+$ && $used =~ ^[0-9]+$ ]] || continue
         zt=$((zt+total)); zu=$((zu+used)); sys=/sys/block/${dev##*/}
-        if read -r o c m _ 2>/dev/null < "$sys/mm_stat" && [[ $o =~ ^[0-9]+$ && $m =~ ^[0-9]+$ ]]; then orig=$((orig+o)); physical=$((physical+m)); else zstats=1; fi
-        if [[ -r $sys/comp_algorithm ]]; then
-            read -r alg < "$sys/comp_algorithm"; if [[ $alg =~ \[([a-zA-Z0-9_-]+)\] ]]; then algorithms+=("${BASH_REMATCH[1]}"); fi
+        if raw=$(motd_capture cat "$sys/mm_stat"); then
+            read -r o c m _ <<< "$raw"
+            if [[ $o =~ ^[0-9]+$ && $m =~ ^[0-9]+$ ]]; then orig=$((orig+o)); physical=$((physical+m)); else zstats=1; fi
+        else
+            (( $? != 2 )) || zram_ram_denied=1
+            zstats=1
         fi
-    done < /proc/swaps
+        if alg=$(motd_capture cat "$sys/comp_algorithm"); then
+            if [[ $alg =~ \[([a-zA-Z0-9_-]+)\] ]]; then algorithms+=("${BASH_REMATCH[1]}"); fi
+        elif (( $? == 2 )); then zram_alg_denied=1; fi
+    done <<< "$swaps"
+    elif (( $? == 2 )); then swap_denied=1; fi
 fi
 # /proc/meminfo and /proc/swaps can change between reads. Avoid inconsistent subtraction.
 if (( zt > st || zu > st-sf || zt-zu > sf || zu > zt )); then zt=0; zu=0; fi
 if (( zt > 0 )); then
     p=$((zu*100/zt)); detail_parts=()
-    if (( ${#algorithms[@]} )); then detail_parts+=("$(printf '%s\n' "${algorithms[@]}" | sort -u | paste -sd/ -)"); fi
-    if (( ! zstats && physical > 0 )); then
+    if (( zram_alg_denied )); then detail_parts+=("Algorithm: Denied")
+    elif (( ${#algorithms[@]} )); then detail_parts+=("$(printf '%s\n' "${algorithms[@]}" | sort -u | paste -sd/ -)"); fi
+    if (( zram_ram_denied )); then detail_parts+=("RAM: Denied")
+    elif (( ! zstats && physical > 0 )); then
         if (( zu > 0 )); then
             ratio=$(awk -v a="$orig" -v b="$physical" 'BEGIN{printf "%.1f",a/b}')
             detail_parts+=("Ratio: $ratio")
@@ -198,13 +207,16 @@ if (( zt > 0 )); then
     [[ -z $detail ]] || detail="($detail)"
     usage_line ZRAM "$((zu*1024))" "$((zt*1024))" "$(((zt-zu)*1024))" "$p" '' "$detail"; (( p >= WARN_PERCENT )) && warns+=("ZRAM|$p|usage")
 fi
-if (( st-zt > 0 )); then
+if (( swap_denied )); then status_row Swap 'Permission denied' "$YELLOW"
+elif (( st-zt > 0 )); then
     dt=$((st-zt)); du=$((st-sf-zu)); p=$((du*100/dt)); name=Swap
     usage_line "$name" "$((du*1024))" "$((dt*1024))" "$(((dt-du)*1024))" "$p"; (( p >= WARN_PERCENT )) && warns+=("$name|$p|usage")
 elif (( st == 0 )); then status_row Swap 'Not configured' "$DIM"; fi
 memory_count=${#labels[@]}
-read_mounts
 now=$(date +%s); shown=0
+if read_mounts; then :
+elif (( $? == 2 )); then status_row Filesystems 'Permission denied' "$YELLOW"; shown=1
+fi
 for mode_order in local remote; do
 for i in "${!M_TARGET[@]}"; do
     [[ ${M_MODE[i]} == "$mode_order" ]] || continue
@@ -215,7 +227,10 @@ for i in "${!M_TARGET[@]}"; do
     if [[ $mode == remote ]]; then
         (( SHOW_NETWORK_FS )) || continue
         key=$(mount_key "$target"); sig=$(mount_sig "$target" "${M_SOURCE[i]}" "$type" "${M_ID[i]}")
-        if ! read_cache "$CACHE_ROOT/cache/$key" "$sig"; then
+        if read_cache "$CACHE_ROOT/cache/$key" "$sig"; then :
+        elif (( $? == 2 )); then
+            status_row "$label" "Permission denied" "$YELLOW"; shown=1; continue
+        else
             status_row "$label" "Pending collection" "$YELLOW"; shown=1; continue
         fi
         if (( C_OK == 0 )); then
@@ -230,7 +245,9 @@ for i in "${!M_TARGET[@]}"; do
         if [[ $C_STATUS == error ]] || { [[ $C_STATUS == collecting ]] && (( now-C_ATTEMPT > 25 )); } || (( age > NETWORK_INTERVAL*2+30 )); then note=" ${YELLOW}[stale: $((age/60)) min]${RESET}"; else note=; fi
         total=$C_TOTAL; used=$C_USED; avail=$C_AVAIL; p=$C_PCT; inode=$C_INODE
     else
-        if ! stats=$(fs_stats "$target"); then status_row "$label" "Unavailable" "$RED"; shown=1; continue; fi
+        if stats=$(fs_stats "$target"); then :
+        elif (( $? == 2 )); then status_row "$label" "Permission denied" "$YELLOW"; shown=1; continue
+        else status_row "$label" "Unavailable" "$RED"; shown=1; continue; fi
         read -r total used avail p inode <<< "$stats"
     fi
     usage_line "$label" "$used" "$total" "$avail" "$p" "$note"; shown=1
@@ -289,12 +306,15 @@ reboot=Unknown; kept_back=N/A; newer_kernel=N/A; kernel_state=Unknown
 if (( SHOW_UPDATES )); then
     section 'System updates'
     collected=0; available=Unknown; security=Unknown; checked=Unknown; updated=Unknown; check_source=Unknown
-    if [[ -r $CACHE_ROOT/updates.cache ]]; then
-        IFS=$'\t' read -r collected available security checked updated reboot kept_back newer_kernel kernel_state check_source < "$CACHE_ROOT/updates.cache" || :
+    cache_denied=0
+    if raw=$(motd_capture cat -- "$CACHE_ROOT/updates.cache"); then
+        IFS=$'\t' read -r collected available security checked updated reboot kept_back newer_kernel kernel_state check_source <<< "$raw" || :
         for k in collected available security checked updated kept_back; do [[ ${!k} =~ ^([0-9]{1,12}|Unknown|N/A)$ ]] || printf -v "$k" Unknown; done
+    elif (( $? == 2 )); then
+        cache_denied=1; available=Denied; security=Denied; checked=Denied; updated=Denied
     fi
     fmt_date() { if [[ $1 =~ ^[0-9]+$ && $1 != 0 ]]; then date -d "@$1" '+%Y-%m-%d %H:%M' 2>/dev/null || echo Unknown; else printf '%s' "$1"; fi; }
-    count_color() { case $1 in 0) printf '%s' "$GREEN";; Unknown|N/A) printf '%s' "$DIM";; *) printf '%s' "$2";; esac; }
+    count_color() { case $1 in 0) printf '%s' "$GREEN";; Unknown|N/A) printf '%s' "$DIM";; Denied) printf '%s' "$YELLOW";; *) printf '%s' "$2";; esac; }
     ac=$(count_color "$available" "$YELLOW"); sc=$(count_color "$security" "$RED")
     left="Available: $available"; right="Security: $security"
     if (( ${#left}+2 <= second_col && second_col+${#right} <= cols )); then
@@ -304,7 +324,8 @@ if (( SHOW_UPDATES )); then
     if [[ $check_source == estimate && $checked =~ ^[1-9][0-9]{0,11}$ ]]; then check_display="~$check_display"; fi
     pair "Last check: $check_display" "Last update: $(fmt_date "$updated")"
     motd_wrap_line "$cols" "Auto update: $(motd_update_schedule)"
-    if [[ $collected =~ ^[0-9]+$ ]] && (( collected > 0 )); then
+    if (( cache_denied )); then printf '%s  Permission denied (update cache)%s\n' "$YELLOW" "$RESET"
+    elif [[ $collected =~ ^[0-9]+$ ]] && (( collected > 0 )); then
         if (( now-collected > UPDATE_CHECK_INTERVAL*2+60 )); then printf '%s  Cached data stale%s\n' "$YELLOW" "$RESET"; fi
     else printf '  Pending collection / no cached data\n'; fi
     if [[ $checked =~ ^[0-9]+$ ]] && (( now-checked > 172800 )); then printf '%s  Last package check older than 2 days%s\n' "$YELLOW" "$RESET"; fi
@@ -336,8 +357,9 @@ if (( SHOW_REBOOT_REQUIRED )); then
 fi
 failed=()
 if (( SHOW_FAILED_SERVICES )) && command -v systemctl >/dev/null; then
-    if raw=$(timeout -k 1s 1s systemctl --no-pager --no-legend --plain --type=service --state=failed list-units 2>/dev/null); then
+    if raw=$(motd_capture timeout -k 1s 1s systemctl --no-pager --no-legend --plain --type=service --state=failed list-units); then
         while read -r unit _; do [[ $unit == *.service ]] && failed+=("$(clean "$unit")"); done <<< "$raw"
+    elif (( $? == 2 )); then alerts+=('Failed services: Permission denied')
     fi
 fi
 os_eol_alerts=(); eol_alerts=()

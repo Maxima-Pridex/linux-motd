@@ -62,7 +62,7 @@ for scenario in both zram disk none; do
             disk) st=500; sf=25; zt=0; zu=0; expected='RAM Swap' ;;
             none) st=0; sf=0; zt=0; zu=0; expected='RAM Swap' ;;
         esac
-        orig=0; physical=0; zstats=0; algorithms=()
+        orig=0; physical=0; zstats=0; zram_ram_denied=0; zram_alg_denied=0; swap_denied=0; algorithms=()
         source <(sed -n '/^if (( zt > 0 )); then$/,/^memory_count=/p' linux-motd.sh)
         [[ ${labels[*]} == "$expected" && $memory_count == ${#labels[@]} ]]
         if [[ $scenario == none ]]; then [[ ${statuses[1]} == 'Not configured' ]]; fi

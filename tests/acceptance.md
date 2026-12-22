@@ -23,7 +23,7 @@ scheduling a reboot on a production server.
    unchanged source, offline source-tree install, and a failed download. Confirm config
    and path remain unchanged and no GitHub request occurs on SSH login.
 3. SSH as root, a sudo/wheel user, and an ordinary user. Verify exactly one
-   summary for each admin, none for ordinary users. Verify `ssh host true`,
+   summary for every user. Verify denied filesystem or service data is labeled without aborting the summary. Verify `ssh host true`,
    `ssh -t host true`, SCP, SFTP and Ansible command output remain unchanged.
    Check that stock sysinfo, header, help links, news and release-upgrade advertisements do not appear; unattended-upgrades kept-back warnings appear in System alerts (excluding explicit APT holds); end-of-support notices remain.
 4. Compare local disk values with `df -B1`, RAM with `free -b`, and IPs with
