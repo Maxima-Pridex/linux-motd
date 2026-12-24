@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.1
+
+- Show OS support alerts only in the final 30 days and after expiry. Keep the 180-day OS label color threshold and application compatibility warnings.
+
 ## 2.0.0
 
 - Show software problems only. Cache local runtime and compatibility checks outside SSH login using the existing systemd timer.

@@ -5,13 +5,13 @@
 Lightweight Linux resource summary for interactive SSH logins.
 No external APIs at login, extra packages, or permanently running collector process.
 
-**Version 2.0.0 — interactive SSH summary for all users, ZRAM, update schedules and OS/software EOL alerts.** Targets Ubuntu 22.04+, CentOS Stream 9,
+**Version 2.0.1 — interactive SSH summary for all users, ZRAM, update schedules and OS/software EOL alerts.** Targets Ubuntu 22.04+, CentOS Stream 9,
 Debian 12+, Rocky Linux 9 and AlmaLinux 9 with Bash and systemd. Tested in a
 Debian container and with simulated mounts/installer; live SSH/systemd and
 network filesystem failure tests on target servers are still required.
 
 ```text
-Linux MOTD v2.0.0  portal  https://github.com/Maxima-Pridex/linux-motd
+Linux MOTD v2.0.1  portal  https://github.com/Maxima-Pridex/linux-motd
 
 OS: CentOS Stream 9                       Kernel: 5.14.0
 Uptime: 12d 4h 15m                        Time: 2026-12-12 13:15:00 MSK
@@ -214,7 +214,7 @@ The OS name is followed by `EOL: YYYY-MM-DD` (End of Life), indicating the stand
 
 ### Lifecycle alerts
 
-OS and compatibility warnings start 180 days before the last supported day. Installed software warnings start 30 days before it. The next day is critical. Checks cover DEB/RPM packages for PHP, MySQL, Percona Server, MariaDB, PostgreSQL, Firebird, Redis and Node.js. Java release files under /usr/lib/jvm and beside the resolved /usr/bin/java provide Red Hat full support dates without ELS and Temurin month-end estimates. Unknown dates and minimum commitments are omitted. Distribution backports, subscriptions and containers are outside scope.
+OS and installed software warnings start 30 days before the last supported day. Application compatibility warnings start 180 days before it. The next day is critical. Checks cover DEB/RPM packages for PHP, MySQL, Percona Server, MariaDB, PostgreSQL, Firebird, Redis and Node.js. Java release files under /usr/lib/jvm and beside the resolved /usr/bin/java provide Red Hat full support dates without ELS and Temurin month-end estimates. Unknown dates and minimum commitments are omitted. Distribution backports, subscriptions and containers are outside scope.
 
 ### Package information and ZRAM
 

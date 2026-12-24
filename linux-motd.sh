@@ -389,7 +389,7 @@ if (( SHOW_FAILED_SERVICES )) && command -v systemctl >/dev/null; then
 fi
 os_eol_alerts=(); eol_alerts=()
 if [[ -n ${support_end:-} ]]; then
-    mapfile -t os_eol_alerts < <(lifecycle_warning "$(clean "$os") support" "$support_end" "$lifecycle_today" 180)
+    mapfile -t os_eol_alerts < <(os_lifecycle_warning "$(clean "$os")" "$support_end" "$lifecycle_today")
 fi
 mapfile -t eol_alerts < <(software_cache_read "$CACHE_ROOT/software.cache" "$now")
 if (( ${#warns[@]} || ${#alerts[@]} || ${#failed[@]} || ${#os_eol_alerts[@]} || ${#eol_alerts[@]} )); then

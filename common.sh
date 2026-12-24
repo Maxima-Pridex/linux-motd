@@ -159,9 +159,11 @@ lifecycle_warning() {
     return 0
 }
 
+os_lifecycle_warning() { lifecycle_warning "$1 support" "$2" "$3" 30; }
+
 lifecycle_alerts() {
     local ini=$1 today=$2 os_end=$3 os_name=$4 product branch end inventory
-    [[ -z $os_end ]] || lifecycle_warning "$os_name support" "$os_end" "$today" 180
+    [[ -z $os_end ]] || os_lifecycle_warning "$os_name" "$os_end" "$today"
     if (( $# >= 5 )); then inventory=$5
     elif inventory=$(lifecycle_inventory); then :
     elif (( $? == 2 )); then printf 'yellow|Software lifecycle: Permission denied\n'; return 0

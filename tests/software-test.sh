@@ -21,7 +21,16 @@ today=2026-12-24
 [[ $(compat Bitrix.26 Bitrix Percona 5.7 "$today") == red* ]]
 [[ $(compat Duplicati.NET10 Duplicati Ubuntu 20.04 "$today") == red* ]]
 [[ -z $(compat Unknown Unknown PHP 7.0 "$today") ]]
-[[ $(lifecycle_warning OS 2027-06-01 "$today" 180) == yellow*159* ]]
+os_alert() { lifecycle_alerts "$INI" "$1" 2027-06-01 Ubuntu ''; }
+[[ -z $(os_alert "$today") ]]
+[[ -z $(os_alert 2027-05-01) ]]
+[[ $(os_alert 2027-05-02) == yellow*30* ]]
+[[ $(os_alert 2027-06-01) == yellow*'ends today'* ]]
+[[ $(os_alert 2027-06-02) == red*'1 day ago'* ]]
+os_support_label 2027-06-01 2027-05-01
+[[ $OS_SUPPORT_LEVEL == yellow ]]
+os_support_label 2027-06-01 2027-05-02
+[[ $OS_SUPPORT_LEVEL == red ]]
 [[ -z $(lifecycle_warning PHP 2027-06-01 "$today") ]]
 mkdir -p "$w/nc" "$w/bs/app" "$w/bx/bitrix/modules/main/install"
 touch "$w/nc/occ" "$w/bs/artisan"
