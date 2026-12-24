@@ -300,6 +300,14 @@ if (( SHOW_IP )); then
     else network+='ip command unavailable'; fi
     printf '%s\n' "$network"
 fi
+lifecycle_today=$(date +%F)
+java_alerts=()
+while IFS="|" read -r kind left right; do
+    case $kind in
+        row) pair "$left" "$right" ;;
+        red|yellow) java_alerts+=("$kind|$left") ;;
+    esac
+done < <(java_summary "$BASE/lifecycle.ini" "$lifecycle_today")
 render_resources
 (( shown )) || printf '  No supported filesystems found.\n'
 reboot=Unknown; kept_back=N/A; newer_kernel=N/A; kernel_state=Unknown
@@ -363,11 +371,11 @@ if (( SHOW_FAILED_SERVICES )) && command -v systemctl >/dev/null; then
     fi
 fi
 os_eol_alerts=(); eol_alerts=()
-lifecycle_today=$(date +%F)
 if [[ -n ${support_end:-} ]]; then
     mapfile -t os_eol_alerts < <(lifecycle_warning "$(clean "$os") support" "$support_end" "$lifecycle_today")
 fi
 mapfile -t eol_alerts < <(lifecycle_alerts "$BASE/lifecycle.ini" "$lifecycle_today" '' "$(clean "$os")")
+eol_alerts+=("${java_alerts[@]}")
 if (( ${#warns[@]} || ${#alerts[@]} || ${#failed[@]} || ${#os_eol_alerts[@]} || ${#eol_alerts[@]} )); then
     render_alerts
 fi

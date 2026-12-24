@@ -5,7 +5,7 @@
 Lightweight Linux resource summary for interactive SSH logins.
 No external APIs at login, extra packages, or permanently running collector process.
 
-**Version 1.4.0 — interactive SSH summary for all users, ZRAM, update schedules and OS/software EOL alerts.** Targets Ubuntu 22.04+, CentOS Stream 9,
+**Version 1.5.0 — interactive SSH summary for all users, ZRAM, update schedules and OS/software EOL alerts.** Targets Ubuntu 22.04+, CentOS Stream 9,
 Debian 12+, Rocky Linux 9 and AlmaLinux 9 with Bash and systemd. Tested in a
 Debian container and with simulated mounts/installer; live SSH/systemd and
 network filesystem failure tests on target servers are still required.
@@ -193,6 +193,12 @@ Defaults: warning 80%, critical 90%, 20-character bars, network interval 300s,
 colors, IP, CPU model and network filesystems enabled; bars disabled (`SHOW_BARS=0`).
 Since 1.4.0, the obsolete `ADMIN_GROUPS` setting is removed during upgrades. The configuration editor reapplies timers when interval or integration settings change. `SHOW_NETWORK_FS=0`
 causes the dispatcher to exit without collecting.
+
+### Java
+
+The summary reads JDK/JRE release files under /usr/lib/jvm and beside the resolved /usr/bin/java. An asterisk marks that system default. It does not run Java, inspect containers or infer which runtime a service uses. Matching builds are grouped by vendor and version. Missing metadata is skipped.
+
+Red Hat full support excludes ELS. For CentOS, Rocky and AlmaLinux the RHEL date is a reference only. Temurin EOSL uses the last day of the published month for alerts. A minimum commitment (>=) is not an expiry date. Ubuntu Pro figures are upper bounds across eligible releases, not a subscription check. Unknown dates, bounds and reference dates do not trigger alerts. See [Canonical](https://ubuntu.com/toolchains/java) and lifecycle.ini.
 
 ### OS support dates
 

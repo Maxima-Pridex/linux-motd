@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.0
+
+- Show Java versions and the system default without starting Java. Report build-specific support information and warn for known Red Hat and Temurin deadlines.
+
 ## 1.4.0
 
 - Show the summary for all interactive SSH users, without group checks or elevated privileges. Remove the obsolete ADMIN_GROUPS setting on upgrade.

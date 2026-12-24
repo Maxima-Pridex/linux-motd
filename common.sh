@@ -707,3 +707,64 @@ motd_wrap_line() {
     done
     [[ -z $current ]] || printf '%s\n' "$current"
 }
+
+# Read release metadata as data only. Never run a JVM during SSH login.
+java_summary() {
+    local ini=$1 today=$2 root=${3:-/usr/lib/jvm} system=${4:-/usr/bin/java}
+    local default home file exe fields version vendor major end label info mark key alert
+    local -A warned=()
+    local -A seen=()
+    default=$(readlink -f -- "$system" 2>/dev/null) || default=
+    for home in "${default%/bin/java}" "$root"/*; do
+        [[ -n $home && -x $home/bin/java ]] || continue
+        exe=$(readlink -f -- "$home/bin/java" 2>/dev/null) || continue
+        file=$home/release
+        [[ -f $file || $home != */jre ]] || file=${home%/jre}/release
+        [[ -f $file && -r $file ]] || continue
+        fields=$(awk -F'"' '$1=="JAVA_VERSION=" {v=$2} $1=="IMPLEMENTOR=" {i=$2}
+            END {if(v ~ /^[0-9][0-9a-zA-Z._+-]*$/ && length(v)<=25) print v "|" i}' "$file" 2>/dev/null) || continue
+        [[ -n $fields ]] || continue
+        IFS='|' read -r version vendor <<< "$fields"
+        major=${version#1.}; major=${major%%[!0-9]*}
+        [[ $major =~ ^[1-9][0-9]?$ ]] || continue
+        label=Java; info='Support: unknown'; end=
+        case $vendor in
+            'Red Hat'|'Red Hat, Inc.'|'Red Hat, Inc')
+                label='Red Hat'
+                if end=$(lifecycle_date "$ini" RedHatJava "$major"); then info="Full support: $end"; fi ;;
+            'Eclipse Adoptium')
+                label=Temurin
+                if end=$(lifecycle_date "$ini" Temurin "$major"); then info="EOSL: ${end%-*}"
+                elif key=$(lifecycle_date "$ini" TemurinMinimum "$major"); then
+                    info="Support >= ${key%-*}"
+                    [[ $today > $key ]] && info='Support: recheck'
+                fi ;;
+            Ubuntu)
+                label=Ubuntu
+                case $major in
+                    8|11|17|21) info='Ubuntu Pro: up to 2034' ;;
+                    25) info='Ubuntu Pro: up to 2036' ;;
+                esac ;;
+            'CentOS'*|'Rocky'*|'AlmaLinux'*)
+                label=${vendor%% *}
+                [[ $label =~ ^[a-zA-Z]{1,16}$ ]] || label=Other
+                if key=$(lifecycle_date "$ini" RedHatJava "$major"); then info="RHEL reference: $key"; fi ;;
+            Debian|Oracle*|Amazon*|Azul*|Microsoft*)
+                label=${vendor%% *}
+                [[ $label =~ ^[a-zA-Z]{1,16}$ ]] || label=Java ;;
+        esac
+        key="$label/$version"
+        [[ ! ${seen[$key]+set} ]] || continue
+        seen[$key]=1
+        mark=; [[ $exe != "$default" ]] || mark='*'
+        [[ $label != Java ]] || label=Other
+        printf 'row|Java: %s%s %s|%s\n' "$version" "$mark" "$label" "$info"
+        if [[ -n $end && ! ${warned[$label/$major]+set} ]]; then
+            warned[$label/$major]=1
+            if [[ $label == Temurin ]]; then alert="Java $major Temurin support (month-end estimate)"
+            else alert="Java $major $label full support"; fi
+            lifecycle_warning "$alert" "$end" "$today"
+        fi
+    done
+    return 0
+}
