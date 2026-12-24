@@ -7,7 +7,7 @@ trap 'rm -rf -- "$tmp"' EXIT
 mkdir "$tmp/data"
 release=$tmp/os-release
 ini=$tmp/lifecycle.ini
-cp lifecycle.ini "$ini"
+cp data/lifecycle.ini "$ini"
 check() {
     local expected=$1 actual
     actual=$(os_support_date "$release" "$tmp/data" "$ini") || actual=
@@ -47,7 +47,7 @@ done
 # Exercise the exact rendering path without collecting live host data.
 source <(sed -n '/^pair() {/,/^}/p' linux-motd.sh)
 render_os() {
-    source <(sed -n '/^os_full=\$osline; os_painted=\$osline/,/^fi$/p' linux-motd.sh | sed 's@/etc/os-release /usr/share/distro-info "$BASE/lifecycle.ini"@"$release" "$tmp/data" "$ini"@')
+    source <(sed -n '/^os_full=\$osline; os_painted=\$osline/,/^fi$/p' linux-motd.sh | sed 's@/etc/os-release /usr/share/distro-info "$BASE/data/lifecycle.ini"@"$release" "$tmp/data" "$ini"@')
 }
 # Fixed clock and fallback date make the color test deterministic.
 date() { if [[ $* == +%F ]]; then printf '%s\n' 2027-01-01; else command date "$@"; fi; }
@@ -67,4 +67,4 @@ rm "$ini"
 render_os
 [[ $os_full == "$osline" && $os_painted == "$osline" ]]
 unset -f date
-printf 'OS support tests passed.\n' 
+printf 'OS support tests passed.\n'

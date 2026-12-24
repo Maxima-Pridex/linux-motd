@@ -143,7 +143,7 @@ lifecycle_date() {
 
 # The date is inclusive; the next calendar day is the first expired day.
 lifecycle_warning() {
-    local label=$1 end=$2 today=$3 a b days unit=days
+    local label=$1 end=$2 today=$3 a b days unit=days horizon=${4:-30}
     os_support_valid_date "$end" && os_support_valid_date "$today" || return 0
     a=$(date -u -d "$today" +%s) || return 0
     b=$(date -u -d "$end" +%s) || return 0
@@ -153,7 +153,7 @@ lifecycle_warning() {
         printf 'red|%s ended %s (%d %s ago)\n' "$label" "$end" "$((-days))" "$unit"
     elif (( days == 0 )); then
         printf 'yellow|%s ends today (%s)\n' "$label" "$end"
-    elif (( days <= 30 )); then
+    elif (( days <= horizon )); then
         printf 'yellow|%s ends %s (%d %s left)\n' "$label" "$end" "$days" "$unit"
     fi
     return 0
@@ -161,8 +161,9 @@ lifecycle_warning() {
 
 lifecycle_alerts() {
     local ini=$1 today=$2 os_end=$3 os_name=$4 product branch end inventory
-    [[ -z $os_end ]] || lifecycle_warning "$os_name support" "$os_end" "$today"
-    if inventory=$(lifecycle_inventory); then :
+    [[ -z $os_end ]] || lifecycle_warning "$os_name support" "$os_end" "$today" 180
+    if (( $# >= 5 )); then inventory=$5
+    elif inventory=$(lifecycle_inventory); then :
     elif (( $? == 2 )); then printf 'yellow|Software lifecycle: Permission denied\n'; return 0
     else return 0; fi
     while IFS=$'\t' read -r product branch; do
@@ -219,8 +220,8 @@ layout_column() {
 # Parse before any stat; even local mounts below a remote/autofs mount are deferred.
 read_mounts() {
     local file=${1:-/proc/self/mountinfo} line i j n target source type mode ancestor raw
-    local -a f=() all_target=() all_source=() all_type=() all_id=() all_mode=()
-    M_TARGET=(); M_SOURCE=(); M_TYPE=(); M_ID=(); M_MODE=()
+    local -a f=() all_target=() all_source=() all_type=() all_id=() all_mode=() all_opts=()
+    M_TARGET=(); M_SOURCE=(); M_TYPE=(); M_ID=(); M_MODE=(); M_OPTS=()
     raw=$(motd_capture cat -- "$file") || return $?
     while IFS= read -r line; do
         IFS=' ' read -r -a f <<< "$line"
@@ -239,7 +240,7 @@ read_mounts() {
         esac
         # All entries stay available for ancestor checks, even hidden entries.
         all_target+=("$target"); all_source+=("$source"); all_type+=("$type")
-        all_id+=("${f[0]}:${f[2]}:${f[3]}"); all_mode+=("$mode")
+        all_id+=("${f[0]}:${f[2]}:${f[3]}"); all_mode+=("$mode"); all_opts+=("${f[5]},${f[i+3]}")
     done <<< "$raw"
     for i in "${!all_target[@]}"; do
         target=${all_target[i]}; source=${all_source[i]}; type=${all_type[i]}; mode=${all_mode[i]}
@@ -261,7 +262,7 @@ read_mounts() {
         done
         [[ $mode == skip ]] && continue
         # Control characters in mount names are escaped at display time.
-        M_TARGET+=("$target"); M_SOURCE+=("$source"); M_TYPE+=("$type"); M_ID+=("${all_id[i]}"); M_MODE+=("$mode")
+        M_TARGET+=("$target"); M_SOURCE+=("$source"); M_TYPE+=("$type"); M_ID+=("${all_id[i]}"); M_MODE+=("$mode"); M_OPTS+=("${all_opts[i]}")
     done
 }
 
@@ -709,15 +710,13 @@ motd_wrap_line() {
 }
 
 # Read release metadata as data only. Never run a JVM during SSH login.
-java_summary() {
+java_alerts() {
     local ini=$1 today=$2 root=${3:-/usr/lib/jvm} system=${4:-/usr/bin/java}
-    local default home file exe fields version vendor major end label info mark key alert
+    local default home file fields version vendor major end label alert
     local -A warned=()
-    local -A seen=()
     default=$(readlink -f -- "$system" 2>/dev/null) || default=
     for home in "${default%/bin/java}" "$root"/*; do
         [[ -n $home && -x $home/bin/java ]] || continue
-        exe=$(readlink -f -- "$home/bin/java" 2>/dev/null) || continue
         file=$home/release
         [[ -f $file || $home != */jre ]] || file=${home%/jre}/release
         [[ -f $file && -r $file ]] || continue
@@ -727,44 +726,61 @@ java_summary() {
         IFS='|' read -r version vendor <<< "$fields"
         major=${version#1.}; major=${major%%[!0-9]*}
         [[ $major =~ ^[1-9][0-9]?$ ]] || continue
-        label=Java; info='Support: unknown'; end=
         case $vendor in
             'Red Hat'|'Red Hat, Inc.'|'Red Hat, Inc')
-                label='Red Hat'
-                if end=$(lifecycle_date "$ini" RedHatJava "$major"); then info="Full support: $end"; fi ;;
+                label=RedHatJava; alert="Java $major Red Hat full support" ;;
             'Eclipse Adoptium')
-                label=Temurin
-                if end=$(lifecycle_date "$ini" Temurin "$major"); then info="EOSL: ${end%-*}"
-                elif key=$(lifecycle_date "$ini" TemurinMinimum "$major"); then
-                    info="Support >= ${key%-*}"
-                    [[ $today > $key ]] && info='Support: recheck'
-                fi ;;
-            Ubuntu)
-                label=Ubuntu
-                case $major in
-                    8|11|17|21) info='Ubuntu Pro: up to 2034' ;;
-                    25) info='Ubuntu Pro: up to 2036' ;;
-                esac ;;
-            'CentOS'*|'Rocky'*|'AlmaLinux'*)
-                label=${vendor%% *}
-                [[ $label =~ ^[a-zA-Z]{1,16}$ ]] || label=Other
-                if key=$(lifecycle_date "$ini" RedHatJava "$major"); then info="RHEL reference: $key"; fi ;;
-            Debian|Oracle*|Amazon*|Azul*|Microsoft*)
-                label=${vendor%% *}
-                [[ $label =~ ^[a-zA-Z]{1,16}$ ]] || label=Java ;;
+                label=Temurin; alert="Java $major Temurin support (month-end estimate)" ;;
+            *) continue ;;
         esac
-        key="$label/$version"
-        [[ ! ${seen[$key]+set} ]] || continue
-        seen[$key]=1
-        mark=; [[ $exe != "$default" ]] || mark='*'
-        [[ $label != Java ]] || label=Other
-        printf 'row|Java: %s%s %s|%s\n' "$version" "$mark" "$label" "$info"
-        if [[ -n $end && ! ${warned[$label/$major]+set} ]]; then
-            warned[$label/$major]=1
-            if [[ $label == Temurin ]]; then alert="Java $major Temurin support (month-end estimate)"
-            else alert="Java $major $label full support"; fi
-            lifecycle_warning "$alert" "$end" "$today"
-        fi
+        [[ ! ${warned[$label/$major]+set} ]] || continue
+        warned[$label/$major]=1
+        end=$(lifecycle_date "$ini" "$label" "$major") || continue
+        lifecycle_warning "$alert" "$end" "$today"
     done
     return 0
+}
+
+# A local subtree with a visible volume root has the same usage counters.
+# Do not infer this for subvolumes, remote mounts or project quotas.
+mount_parents() {
+    local i key dev root
+    local -A volumes=()
+    M_PARENT=()
+    for i in "${!M_TARGET[@]}"; do
+        [[ ${M_MODE[i]} == local ]] || continue
+        [[ ! ,${M_OPTS[i]:-}, =~ ,(prjquota|pquota), ]] || continue
+        case ${M_TYPE[i]} in ext[234]|xfs|f2fs) ;; *) continue;; esac
+        [[ ${M_ID[i]} =~ ^[0-9]+:([0-9]+:[0-9]+):(/.*)$ ]] || continue
+        dev=${BASH_REMATCH[1]}; root=${BASH_REMATCH[2]}
+        key="${M_TYPE[i]}:$dev"
+        if [[ $root == / ]]; then
+            if [[ ! ${volumes[$key]+set} || ${M_TARGET[i]} == / ]]; then volumes[$key]=$i; fi
+        fi
+    done
+    for i in "${!M_TARGET[@]}"; do
+        [[ ${M_MODE[i]} == local && ${M_ID[i]} =~ ^[0-9]+:([0-9]+:[0-9]+):/.+$ ]] || continue
+        key="${M_TYPE[i]}:${BASH_REMATCH[1]}"
+        [[ ${volumes[$key]+set} ]] || continue
+        M_PARENT[i]=${volumes[$key]}
+    done
+    return 0
+}
+
+software_cache_read() {
+    local file=$1 now=$2 stamp level message
+    [[ -f $file && -r $file ]] || return 0
+    {
+        read -r stamp || return 0
+        [[ $stamp =~ ^[1-9][0-9]{8,10}$ ]] || return 0
+        if (( stamp > now+300 || now-stamp > 2*(NETWORK_INTERVAL+3600) )); then
+            printf 'yellow|Software checks: stale cache\n'
+            return 0
+        fi
+        while IFS='|' read -r level message; do
+            [[ $level == red || $level == yellow ]] || continue
+            [[ -n $message && $message != *[[:cntrl:]]* && $message != *'|'* ]] || continue
+            printf '%s|%s\n' "$level" "$message"
+        done
+    } < "$file"
 }

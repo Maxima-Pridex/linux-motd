@@ -42,7 +42,7 @@ validate_config "$DEST/config.conf"
 
 # Use a real PTY and the actual program; use a legacy config that would
 # previously have blocked the current non-root user.
-cp common.sh linux-motd.sh lifecycle.ini VERSION "$work/"
+cp -r common.sh linux-motd.sh data VERSION "$work/"
 cp config.conf "$work/config.conf"
 printf 'ADMIN_GROUPS=nonexistent-group\n' >> "$work/config.conf"
 if command -v script >/dev/null; then

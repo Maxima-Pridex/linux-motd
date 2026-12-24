@@ -9,7 +9,7 @@ TIMER=/etc/systemd/system/linux-motd.timer
 LANDSCAPE=/etc/update-motd.d/50-landscape-sysinfo
 DEFAULT=/opt/linux-motd
 MARKER='# Managed by linux-motd'
-FILES=(common.sh lifecycle.ini linux-motd.sh collect-network-fs.sh collect-updates.sh admin-common.sh config.sh uninstall.sh install.sh README.md README.ru.md CHANGELOG.md LICENSE VERSION)
+FILES=(common.sh collect-software.sh data/lifecycle.ini data/compatibility.ini data/VERSION linux-motd.sh collect-network-fs.sh collect-updates.sh admin-common.sh config.sh uninstall.sh install.sh README.md README.ru.md CHANGELOG.md LICENSE VERSION)
 [[ $EUID == 0 ]] || { echo 'Run this installer as root (sudo).'; exit 1; }
 # --local is the private handoff used by pre-0.1.5 installers too.
 local_mode=0; assume_yes=0
@@ -101,20 +101,20 @@ if (( ! local_mode )); then
         trap 'exit 143' TERM
         archive=$WORK/source.tar.gz
         source_dir=$WORK/source
-        mkdir "$source_dir"
+        mkdir -p "$source_dir/data"
         URL=https://github.com/$REPOSITORY/archive/refs/heads/main.tar.gz
         echo "Downloading $URL"
         curl --disable --fail --location --silent --show-error --proto '=https' --proto-redir '=https' --connect-timeout 10 --max-time 120 --retry 2 --retry-max-time 150 -H 'Cache-Control: no-cache' -o "$archive" "$URL" || { echo 'Download failed; installation unchanged.' >&2; exit 1; }
         tar -tzf "$archive" > "$WORK/members"
         prefix=${REPOSITORY##*/}-main/
-        # Read only safe top-level entries as bytes, never extract archive paths,
+        # Read only safe top-level and data entries as bytes, never extract archive paths,
         # symlinks, hardlinks or special files into the filesystem. Future root
         # files are available to the freshly downloaded installer automatically.
         declare -A seen=()
         while IFS= read -r member; do
             [[ $member == "$prefix"* ]] || continue
             name=${member#"$prefix"}
-            [[ $name =~ ^[A-Za-z0-9_][A-Za-z0-9._-]*$ ]] || continue
+            [[ $name =~ ^(data/)?[A-Za-z0-9_][A-Za-z0-9._-]*$ ]] || continue
             [[ ! ${seen[$name]+x} ]] || { echo "Duplicate archive member: $name" >&2; exit 1; }
             seen[$name]=1
             tar -xOzf "$archive" -- "$member" > "$source_dir/$name"
@@ -147,6 +147,25 @@ if [[ -z $DEST ]]; then
         [[ ! -L $DEST/config.conf ]] || { echo "Unsafe config.conf" >&2; exit 1; }
     fi
 else echo "Using saved installation directory: $DEST"; fi
+# Older online installers handed off a flat source/ beside their private archive.
+if (( local_mode )) && [[ ! -e $SRC/data && ! -L $SRC/data && $SRC == */source && -f $SRC/../source.tar.gz ]]; then
+    parent=${SRC%/*}
+    [[ $(stat -c '%u:%a' "$parent") == 0:700 && ! -L $parent/source.tar.gz ]] || exit 1
+    prefix=${REPOSITORY##*/}-main
+    tar -xOzf "$parent/source.tar.gz" -- "$prefix/install.sh" | cmp - "$SRC/install.sh"
+    mkdir "$SRC/data"
+    for f in lifecycle.ini compatibility.ini VERSION; do
+        tar -xOzf "$parent/source.tar.gz" -- "$prefix/data/$f" > "$SRC/data/$f"
+    done
+fi
+[[ -d $SRC/data && ! -L $SRC/data ]] || { echo 'Missing or unsafe data directory.' >&2; exit 1; }
+trusted_path "$DEST/data" || exit 1
+[[ ! -d $DEST/lifecycle.ini || -L $DEST/lifecycle.ini ]] || exit 1
+grep -Fxq 'SCHEMA_VERSION=1' "$SRC/data/VERSION" || exit 1
+grep -Eq '^VERSION=[0-9]{4}\.[0-9]{2}\.[0-9]{2}\.[0-9]+$' "$SRC/data/VERSION" || exit 1
+min_version=$(sed -n 's/^MIN_MOTD_VERSION=//p' "$SRC/data/VERSION")
+[[ $min_version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] && printf '%s\n' "$min_version" "$(cat "$SRC/VERSION")" | sort -VC || exit 1
+[[ -s $SRC/data/lifecycle.ini && -s $SRC/data/compatibility.ini ]] || exit 1
 for f in "${FILES[@]}" config.conf; do [[ -f $SRC/$f && ! -L $SRC/$f ]] || { echo "Missing source file: $f" >&2; exit 1; }; done
 for f in "${FILES[@]}"; do [[ $f != *.sh ]] || bash -n "$SRC/$f"; done
 # Retire the old data file; never follow a link or remove a directory.
@@ -180,6 +199,7 @@ if [[ -f $STATE/install-path ]]; then
         elif ! cmp -s -- "$SRC/$f" "$DEST/$f"; then changed_files+=("$f"); changed=1
         else unchanged_files+=("$f"); fi
     done
+    if [[ -e $DEST/lifecycle.ini || -L $DEST/lifecycle.ini ]]; then removed_files+=(lifecycle.ini); changed=1; fi
     if [[ -e $DEST/os-support.ini || -L $DEST/os-support.ini ]]; then removed_files+=(os-support.ini); changed=1; fi
     if (( migrate_bars )); then changed_files+=('config.conf: SHOW_BARS=1 -> 0 (new compact layout; can be re-enabled)'); fi
     if (( migrate_admin_groups )); then changed_files+=('config.conf: remove ADMIN_GROUPS (all interactive SSH users)'); changed=1; fi
@@ -247,13 +267,14 @@ fi
 [[ -d $STATE ]] || install -d -m 0755 "$STATE"
 trusted_path "$STATE" || { echo "Unsafe installer state directory." >&2; exit 1; }
 trusted_path "$DEST" || exit 1
+install -d -m 0755 "$DEST/data"
 for f in "${FILES[@]}"; do
     if [[ $f == *.sh ]]; then mode=0755; else mode=0644; fi
     if [[ $SRC != "$DEST" ]]; then
         tmp=$(mktemp "$DEST/.install.XXXXXX"); install -m "$mode" "$SRC/$f" "$tmp"; mv -fT -- "$tmp" "$DEST/$f"
     else chmod "$mode" "$DEST/$f"; chown root:root "$DEST/$f"; fi
 done
-rm -f -- "$DEST/os-support.ini"
+rm -f -- "$DEST/os-support.ini" "$DEST/lifecycle.ini"
 if [[ ! -e $DEST/config.conf ]]; then install -m 0644 "$SRC/config.conf" "$DEST/config.conf"; fi
 [[ -f $DEST/config.conf && ! -L $DEST/config.conf ]] || { echo 'Unsafe config.conf'; exit 1; }
 chown root:root "$DEST/config.conf"; chmod 0644 "$DEST/config.conf"
@@ -275,6 +296,7 @@ source "$DEST/admin-common.sh"
 load_config "$DEST/config.conf"
 printf '%s\n' "$DEST" | write_managed "$STATE/install-path"
 printf '%s\n' "$REPOSITORY" | write_managed "$STATE/repository"
+timeout -k 2 45 bash "$DEST/collect-software.sh" --force || echo "Software inventory pending." >&2
 apply_configuration
 # The optional BitrixVM menu change defaults to No even with --yes.
 if (( assume_yes )); then bitrix_disable_offer </dev/null

@@ -1,0 +1,206 @@
+#!/usr/bin/env bash
+# Local-only checks. Never execute applications or source their metadata.
+set -uo pipefail
+export LC_ALL=C
+BASE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P) || exit 1
+source "$BASE/common.sh"
+RULES=$BASE/data/compatibility.ini
+INI=$BASE/data/lifecycle.ini
+PROC=/proc
+
+rule() {
+    awk -v section="[$1]" -v key="$2=" '
+        /^\[/ {active=($0==section);next}
+        active && index($0,key)==1 {print substr($0,length(key)+1);exit}' "$RULES"
+}
+
+compat() {
+    local section=$1 app=$2 dep=$3 version=$4 today=$5 spec end
+    [[ $version =~ ^[0-9]+([.][0-9]+)*$ ]] || return 0
+    end=$(rule "$section" "$dep.$version") || return 1
+    if [[ $end == retired ]]; then return 0; fi
+    if [[ -n $end ]]; then
+        lifecycle_warning "$app support for $dep $version" "$end" "$today" 180
+        return
+    fi
+    spec=$(rule "$section" "$dep") || return 1
+    if [[ $spec =~ ^\>\=([0-9.]+)$ ]]; then
+        printf '%s\n' "${BASH_REMATCH[1]}" "$version" | sort -VC && return 0
+    elif [[ $spec =~ ^[0-9.]+(,[0-9.]+)*$ ]]; then
+        [[ ,$spec, == *",$version,"* ]] && return 0
+    else return 0; fi
+    printf 'red|%s requires %s %s (running %s)\n' "$app" "$dep" "$spec" "$version"
+}
+
+os_pair() {
+    awk -F= '$1=="ID" {id=$2} $1=="VERSION_ID" {v=$2}
+        END {gsub(/"/,"",id);gsub(/"/,"",v)
+        if(id=="ubuntu") print "Ubuntu",v
+        if(id=="debian") print "Debian",v
+        if(id=="centos") print "CentOS",v
+        if(id=="rhel") {split(v,a,".");print "RHEL",a[1]}}' /etc/os-release
+}
+
+main_pid() {
+    local id
+    id=$(timeout 3 systemctl show -p MainPID --value "$1.service" 2>/dev/null) || return 1
+    [[ $id =~ ^[1-9][0-9]*$ && $PROC/$id/root -ef / ]] || return 1
+    printf '%s\n' "$id"
+}
+
+jenkins_checks() {
+    local pid exe major home
+    pid=$(main_pid jenkins) || return 0
+    compat Jenkins Jenkins "$os" "$release" "$today"
+    exe=$(readlink "$PROC/$pid/exe") || return 0
+    [[ $exe == */bin/java ]] || return 0
+    home=${exe%/bin/java}
+    if [[ $home =~ /java-([0-9]+)-openjdk ]]; then major=${BASH_REMATCH[1]}
+    elif [[ -f $home/release ]]; then
+        major=$(awk -F'"' '$1=="JAVA_VERSION=" {sub(/^1\./,"",$2);split($2,v,".");print v[1];exit}' "$home/release")
+    else return 0; fi
+    [[ $major =~ ^[0-9]{1,2}$ ]] || return 0
+    compat Jenkins Jenkins Java "$major" "$today"
+    if [[ $(rule Jenkins "Java.$major") == retired ]]; then printf 'red|Current Jenkins releases no longer support Java %s\n' "$major"; fi
+}
+
+duplicati_checks() {
+    local pid path runtime end child
+    pid=$(main_pid duplicati) || return 0
+    path=$(awk '$NF~/\/libcoreclr.so$/ {print $NF;exit}' "$PROC/$pid/maps") || return 0
+    # Some packages run a supervisor as MainPID and the server as its child.
+    if [[ -z $path && -r $PROC/$pid/task/$pid/children ]]; then
+        for child in $(cat "$PROC/$pid/task/$pid/children"); do
+            [[ $child =~ ^[0-9]+$ && $PROC/$child/root -ef / ]] || continue
+            [[ $(readlink "$PROC/$child/exe") == */Duplicati.Server ]] || continue
+            path=$(awk '$NF~/\/libcoreclr.so$/ {print $NF;exit}' "$PROC/$child/maps")
+            [[ -z $path ]] || break
+        done
+    fi
+    if [[ $path =~ /shared/Microsoft.NETCore.App/([0-9]+\.[0-9]+)\.[0-9]+/libcoreclr.so$ ]]; then
+        runtime=${BASH_REMATCH[1]}
+        if end=$(lifecycle_date "$INI" DotNet "$runtime"); then
+            lifecycle_warning "Duplicati system .NET $runtime support" "$end" "$today" 180
+        fi
+    elif [[ $path == */libcoreclr.so && -f ${path%/*}/Duplicati.Server.deps.json ]]; then
+        runtime=$(awk -F'Microsoft.NETCore.App.Runtime.[^/]+/' 'NF>1 {split($2,a,"."); print a[1]"."a[2];exit}' "${path%/*}/Duplicati.Server.deps.json")
+    else return 0; fi
+    [[ $runtime == 10.0 ]] || return 0
+    compat Duplicati.NET10 'Duplicati (.NET 10)' "$os" "$release" "$today"
+}
+
+# Use version markers, never config.php, .settings.php or .env.
+web_marker() {
+    local dir=$1 v file
+    if [[ -f $dir/occ && -f $dir/version.php ]]; then
+        v=$(head -c 8192 "$dir/version.php" | sed -nE 's/^[[:space:]]*\$OC_VersionString[[:space:]]*=[^0-9]*([0-9]+)\..*/\1/p')
+        [[ $v == 33 ]] && echo Nextcloud.33
+    elif [[ -f $dir/bitrix/modules/main/install/version.php ]]; then
+        file=$dir/bitrix/modules/main/install/version.php
+        v=$(head -c 4096 "$file" | sed -nE 's/.*["\x27]VERSION["\x27][[:space:]]*=>[^0-9]*([0-9]+)\..*/\1/p')
+        [[ $v == 26 ]] && echo Bitrix.26
+    elif [[ -f $dir/artisan && -f $dir/version && -d $dir/app && -f $dir/composer.json ]]; then
+        head -c 4096 "$dir/composer.json" | grep -qi 'bookstackapp/bookstack' || return 0
+        v=$(head -c 64 "$dir/version")
+        if [[ $v =~ ^v?26\.12([.]|$) ]]; then echo BookStack.26.12
+        elif [[ $v =~ ^v?26\.([1-9]|10|11)([.]|$) ]]; then echo BookStack.26; fi
+    fi
+    return 0
+}
+
+# Pair both ends of a live local TCP or Unix socket. A package on its own
+# is never evidence that an application uses that database.
+peer_pids() {
+    awk -v pid="$1" '
+        {if ($1=="ESTAB") {a=4;b=5} else if ($1=="u_str" && $2=="ESTAB"){a=6;b=8} else next
+         if(!match($0,/pid=[0-9]+/)) next
+         p=substr($0,RSTART+4,RLENGTH-4)
+         if(p==pid) want[$b SUBSEP $a]=1
+         else if($0~/\("(mysqld|mariadbd|postgres)"/) peer[$a SUBSEP $b]=p}
+        END {for(k in want) if(k in peer)print peer[k]}' <<< "$sockets"
+}
+
+executable_branch() {
+    local exe=$1 pkg
+    if command -v dpkg-query >/dev/null; then
+        pkg=$(timeout 3 dpkg-query -S -- "$exe" 2>/dev/null) || return 0
+        pkg=${pkg%%:*}
+        [[ $pkg =~ ^[a-z0-9.+-]+$ ]] || return 0
+        timeout 3 dpkg-query -W -f='${Package}\t${Version}\n' "$pkg" 2>/dev/null
+    elif command -v rpm >/dev/null; then
+        timeout 3 rpm -qf --qf '%{NAME}\t%{VERSION}\n' "$exe" 2>/dev/null
+    fi | awk -F'\t' '{sub(/^postgresql([0-9]+)?$/,"postgresql-server",$1);sub(/^percona-server-server-core/,"percona-server-server",$1); print $1 "\t" $2}' | lifecycle_branches
+}
+
+web_checks() {
+    local pid cwd exe php sec app db peer branch sockets= captured=0
+    local -A checked=() owners=()
+    while read -r pid; do
+        [[ $pid =~ ^[1-9][0-9]*$ && $PROC/$pid/root -ef / ]] || continue
+        cwd=$(readlink "$PROC/$pid/cwd") || continue
+        [[ $cwd == /* && $cwd != / && $cwd != *'/../'* ]] || continue
+        exe=$(readlink "$PROC/$pid/exe") || continue
+        sec=$(web_marker "${cwd%/public}") || continue
+        [[ -n $sec ]] || continue
+        if [[ $exe =~ /php(-fpm)?([0-9]+\.[0-9]+)$ ]]; then php=${BASH_REMATCH[2]}
+        elif [[ $exe == */apache2 || $exe == */httpd ]]; then
+            php=$(sed -nE 's|.*/libphp([0-9]+\.[0-9]+)\.so$|\1|p' "$PROC/$pid/maps" | sort -u)
+        elif [[ $exe == */php-fpm || $exe == */php ]]; then
+            if [[ ! ${owners[$exe]+x} ]]; then owners[$exe]=$(executable_branch "$exe"); fi
+            php=$(printf '%s\n' "${owners[$exe]}" | awk '$1=="PHP"{print $2}')
+        else continue; fi
+        [[ $php =~ ^[0-9]+\.[0-9]+$ ]] || continue
+        app="${sec%%.*} ${sec#*.}"
+        if [[ ! ${checked[$sec/$php]+x} ]]; then
+            compat "$sec" "$app" PHP "$php" "$today"
+            checked[$sec/$php]=1
+        fi
+        if (( ! captured )); then
+            captured=1
+            sockets=$(timeout 3 ss -Hntp 2>/dev/null || :; timeout 3 ss -Hnxp 2>/dev/null || :)
+        fi
+        while read -r peer; do
+            [[ $peer =~ ^[1-9][0-9]*$ && $PROC/$peer/root -ef / ]] || continue
+            exe=$(readlink "$PROC/$peer/exe") || continue
+            [[ $exe =~ /(mysqld|mariadbd|postgres)$ ]] || continue
+            if [[ ! ${owners[$exe]+x} ]]; then owners[$exe]=$(executable_branch "$exe"); fi
+            IFS=$'\t' read -r db branch <<< "${owners[$exe]}"
+            [[ -n $branch ]] || continue
+            [[ $db != 'Percona Server' ]] || db=Percona
+            compat "$sec" "$app" "$db" "$branch" "$today"
+        done < <(peer_pids "$pid")
+    done < <(ps -eo pid=,comm= | awk '$2~/^(php([0-9.]+)?|php-fpm[0-9.]*|httpd|apache2)$/ {print $1}')
+}
+
+collect() {
+    local today os= release= inventory
+    today=$(date +%F)
+    read -r os release < <(os_pair) || :
+    inventory=$(lifecycle_inventory) || { echo 'yellow|Software inventory unavailable'; inventory=; }
+    lifecycle_alerts "$INI" "$today" '' '' "$inventory"
+    java_alerts "$INI" "$today"
+    jenkins_checks
+    duplicati_checks
+    web_checks
+    return 0
+}
+
+main() {
+    (( EUID == 0 )) || return 1
+    umask 022
+    install -d -m 0755 "$CACHE_ROOT" || return 1
+    exec 9>"$CACHE_ROOT/software.lock" || return 1
+    flock -w 8 9 || return 1
+    local now stamp= file=$CACHE_ROOT/software.cache tmp
+    now=$(date +%s)
+    if [[ ${1:-} != --force && -f $file ]]; then
+        read -r stamp < "$file" || :
+        if [[ $stamp =~ ^[0-9]{10}$ ]] && (( now>=stamp && now-stamp<3600 )); then return 0; fi
+    fi
+    tmp=$(mktemp "$CACHE_ROOT/.software.XXXXXX") || return 1
+    trap 'rm -f -- "$tmp"; trap - RETURN' RETURN
+    [[ -s $INI && -s $RULES ]] || return 1
+    printf '%s\n' "$now" > "$tmp" && collect 2>/dev/null | sort -u >> "$tmp" &&
+        chmod 0644 "$tmp" && mv -fT -- "$tmp" "$file"
+}
+if [[ ${BASH_SOURCE[0]} == "$0" ]]; then main "$@"; fi

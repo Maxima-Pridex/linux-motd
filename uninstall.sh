@@ -7,6 +7,7 @@ admin_init
 read -r -p 'Uninstall linux-motd? [y/N]: ' answer
 [[ $answer =~ ^([yY]|[yY][eE][sS])$ ]] || exit 0
     [[ -n $DEST ]] || { echo 'Not installed.'; exit 0; }
+    trusted_path "$DEST/data" || exit 1
     bitrix_restore
     stock_extra restore 90-updates-available
     stock_extra restore 98-reboot-required
@@ -15,7 +16,8 @@ read -r -p 'Uninstall linux-motd? [y/N]: ' answer
     if [[ -f $UP_SERVICE ]]; then systemctl stop --no-block linux-motd-updates.service; fi
     rm -f -- "$UP_TIMER" "$UP_SERVICE" /run/linux-motd/updates.cache
     systemctl disable --now linux-motd.timer || true
-    systemctl stop --no-block linux-motd.service 'linux-motd-fs-*.service' || true
+    systemctl stop linux-motd.service || true
+    systemctl stop --no-block 'linux-motd-fs-*.service' || true
     rm -f -- "$PROFILE" "$SERVICE" "$TIMER"
     stock_landscape restore
     stock_presentation restore
@@ -23,6 +25,8 @@ read -r -p 'Uninstall linux-motd? [y/N]: ' answer
     # Do not unlink locks: a D-state worker may still hold one. They vanish on reboot.
     rm -rf -- /run/linux-motd/cache
     for f in "${FILES[@]}"; do rm -f -- "$DEST/$f"; done
+    rmdir "$DEST/data" 2>/dev/null || true
+    rm -f -- /run/linux-motd/software.cache
     rm -f -- "$STATE/install-path" "$STATE/repository"
     rmdir "$STATE" 2>/dev/null || true
     rm -f -- "$DEST/os-support.ini"

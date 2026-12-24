@@ -73,3 +73,5 @@ bash tests/lifecycle-test.sh
 bash tests/installer-yes-test.sh
 
 bash tests/all-users-test.sh
+bash tests/software-test.sh
+bash tests/data-test.sh

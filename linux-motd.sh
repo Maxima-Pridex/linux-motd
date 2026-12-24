@@ -47,6 +47,24 @@ usage_line() {
 }
 status_row() { labels+=("$(clean "$1")"); uses+=(""); useds+=(""); totals+=(""); frees+=(""); notes+=(""); details+=(""); statuses+=("$2"); statuscolors+=("$3"); }
 usage_color() { color=$GREEN; if (( $1 >= CRIT_PERCENT )); then color=$RED; elif (( $1 >= WARN_PERCENT )); then color=$YELLOW; fi; }
+print_path() {
+    local line=$1
+    while (( cols > 2 && ${#line}>cols )); do
+        printf '%s\n' "${line:0:cols}"
+        line="  ${line:cols}"
+    done
+    printf '%s\n' "$line"
+}
+render_binds() {
+    local parent=${bind_rows[$1]:-} b arrow='->' line
+    [[ -n $parent ]] || return 0
+    [[ $FULL != '#' ]] && arrow='↳'
+    for b in "${!M_PARENT[@]}"; do
+        [[ ${M_PARENT[b]} == "$parent" ]] || continue
+        line="  $arrow $(clean "${M_TARGET[b]}") (bind)"
+        print_path "$line"
+    done
+}
 render_resources() {
     local i label detail pct color bar filled j empty used total free note
     local uw=4 tw=5 fw=4 gap=2 bw=0 need=0
@@ -73,7 +91,8 @@ render_resources() {
         label=${labels[i]}; detail=${details[i]}; note=${notes[i]}; pct=${uses[i]}; bar=; empty=
         if [[ -n ${statuses[i]} ]]; then
             if (( ${#label}+2 <= second_col && second_col+${#statuses[i]} <= cols )); then printf '%-*s%s%s%s\n' "$second_col" "$label" "${statuscolors[i]}" "${statuses[i]}" "$RESET"
-            else printf '%s\n  %s%s%s\n' "$label" "${statuscolors[i]}" "${statuses[i]}" "$RESET"; fi
+            else print_path "$label"; printf '  %s%s%s\n' "${statuscolors[i]}" "${statuses[i]}" "$RESET"; fi
+            render_binds "$i"
             continue
         fi
         usage_color "$pct"; used=${useds[i]}; total=${totals[i]}; free=${frees[i]}
@@ -86,19 +105,20 @@ render_resources() {
             if [[ -n $detail && $((${#label}+1+${#detail}+2)) -le $second_col ]]; then
                 printf '%s %s%s%s%*s' "$label" "$DIM" "$detail" "$RESET" "$((second_col-${#label}-1-${#detail}))" ''; detail=
             elif (( ${#label}+2 <= second_col )); then printf '%-*s' "$second_col" "$label"
-            else printf '%s\n%*s' "$label" "$second_col" ''; fi
+            else print_path "$label"; printf '%*s' "$second_col" ''; fi
             printf '%s%-4s%s' "$color" "$pct%" "$RESET"
             (( bw )) && printf '%*s%s%s%s%s%s%s' "$gap" '' "$color" "$bar" "$RESET" "$DIM" "$empty" "$RESET"
             printf '%*s%-*s%*s%-*s%*s%-*s\n' "$gap" '' "$uw" "$used" "$gap" '' "$tw" "$total" "$gap" '' "$fw" "$free"
         else
             if (( ${#label}+2+${#pct}+1 <= cols )); then
                 printf '%s  %s%s%%%s\n' "$label" "$color" "$pct" "$RESET"
-            else printf '%s\n  %s%s%%%s\n' "$label" "$color" "$pct" "$RESET"; fi
+            else print_path "$label"; printf '  %s%s%%%s\n' "$color" "$pct" "$RESET"; fi
             if (( ${#used}+${#total}+${#free}+12 <= cols )); then printf '  %s / %s  Free: %s\n' "$used" "$total" "$free"
             else printf '  Used: %s\n  Total: %s\n  Free: %s\n' "$used" "$total" "$free"; fi
         fi
         [[ -z $detail ]] || printf '  %s%s%s\n' "$DIM" "$detail" "$RESET"
         [[ -z $note ]] || printf '  %s\n' "$note"
+        render_binds "$i"
     done
 }
 warning() { local label=$1 pct=$2 what=$3; if (( pct >= CRIT_PERCENT )); then printf '%sCRITICAL: %s %s %s%%%s\n' "$RED" "$(clean "$label")" "$what" "$pct" "$RESET"; elif (( pct >= WARN_PERCENT )); then printf '%sWARNING: %s %s %s%%%s\n' "$YELLOW" "$(clean "$label")" "$what" "$pct" "$RESET"; fi; }
@@ -156,7 +176,7 @@ if (( SHOW_CPU_MODEL )); then
 else cpu="CPU: $CPU_TOPOLOGY"; fi
 osline="OS: $(clean "$os")"; kernel="Kernel: $(uname -r)"; uptime="Uptime: ${days}d ${hours}h ${minutes}m"; load="Load: $l1 / $l5 / $l15"
 os_full=$osline; os_painted=$osline
-if support_end=$(os_support_date /etc/os-release /usr/share/distro-info "$BASE/lifecycle.ini") &&
+if support_end=$(os_support_date /etc/os-release /usr/share/distro-info "$BASE/data/lifecycle.ini") &&
     os_support_label "$support_end" "$(date +%F)"; then
     case $OS_SUPPORT_LEVEL in red) support_color=$RED;; yellow) support_color=$YELLOW;; *) support_color=$GREEN;; esac
     os_full+="  $OS_SUPPORT_TEXT"; os_painted+="  $support_color$OS_SUPPORT_TEXT$RESET"
@@ -217,9 +237,13 @@ now=$(date +%s); shown=0
 if read_mounts; then :
 elif (( $? == 2 )); then status_row Filesystems 'Permission denied' "$YELLOW"; shown=1
 fi
+mount_parents
+bind_rows=()
 for mode_order in local remote; do
 for i in "${!M_TARGET[@]}"; do
     [[ ${M_MODE[i]} == "$mode_order" ]] || continue
+    [[ ! ${M_PARENT[i]+set} ]] || continue
+    bind_rows[${#labels[@]}]=$i
     target=${M_TARGET[i]}; type=${M_TYPE[i]}; mode=${M_MODE[i]}; note=; p=0; inode=-1
     display_type=$type
     case $type in davfs|davfs2|fuse.davfs*) display_type=WebDAV;; cifs|smb3|smbfs) display_type=CIFS;; nfs|nfs4) display_type=${type^^};; esac
@@ -301,13 +325,6 @@ if (( SHOW_IP )); then
     printf '%s\n' "$network"
 fi
 lifecycle_today=$(date +%F)
-java_alerts=()
-while IFS="|" read -r kind left right; do
-    case $kind in
-        row) pair "$left" "$right" ;;
-        red|yellow) java_alerts+=("$kind|$left") ;;
-    esac
-done < <(java_summary "$BASE/lifecycle.ini" "$lifecycle_today")
 render_resources
 (( shown )) || printf '  No supported filesystems found.\n'
 reboot=Unknown; kept_back=N/A; newer_kernel=N/A; kernel_state=Unknown
@@ -372,10 +389,9 @@ if (( SHOW_FAILED_SERVICES )) && command -v systemctl >/dev/null; then
 fi
 os_eol_alerts=(); eol_alerts=()
 if [[ -n ${support_end:-} ]]; then
-    mapfile -t os_eol_alerts < <(lifecycle_warning "$(clean "$os") support" "$support_end" "$lifecycle_today")
+    mapfile -t os_eol_alerts < <(lifecycle_warning "$(clean "$os") support" "$support_end" "$lifecycle_today" 180)
 fi
-mapfile -t eol_alerts < <(lifecycle_alerts "$BASE/lifecycle.ini" "$lifecycle_today" '' "$(clean "$os")")
-eol_alerts+=("${java_alerts[@]}")
+mapfile -t eol_alerts < <(software_cache_read "$CACHE_ROOT/software.cache" "$now")
 if (( ${#warns[@]} || ${#alerts[@]} || ${#failed[@]} || ${#os_eol_alerts[@]} || ${#eol_alerts[@]} )); then
     render_alerts
 fi

@@ -5,13 +5,13 @@
 Lightweight Linux resource summary for interactive SSH logins.
 No external APIs at login, extra packages, or permanently running collector process.
 
-**Version 1.5.0 — interactive SSH summary for all users, ZRAM, update schedules and OS/software EOL alerts.** Targets Ubuntu 22.04+, CentOS Stream 9,
+**Version 2.0.0 — interactive SSH summary for all users, ZRAM, update schedules and OS/software EOL alerts.** Targets Ubuntu 22.04+, CentOS Stream 9,
 Debian 12+, Rocky Linux 9 and AlmaLinux 9 with Bash and systemd. Tested in a
 Debian container and with simulated mounts/installer; live SSH/systemd and
 network filesystem failure tests on target servers are still required.
 
 ```text
-Linux MOTD v1.3.0  portal  https://github.com/Maxima-Pridex/linux-motd
+Linux MOTD v2.0.0  portal  https://github.com/Maxima-Pridex/linux-motd
 
 OS: CentOS Stream 9                       Kernel: 5.14.0
 Uptime: 12d 4h 15m                        Time: 2026-12-12 13:15:00 MSK
@@ -194,25 +194,27 @@ colors, IP, CPU model and network filesystems enabled; bars disabled (`SHOW_BARS
 Since 1.4.0, the obsolete `ADMIN_GROUPS` setting is removed during upgrades. The configuration editor reapplies timers when interval or integration settings change. `SHOW_NETWORK_FS=0`
 causes the dispatcher to exit without collecting.
 
-### Java
+### Bind mounts and software checks
 
-The summary reads JDK/JRE release files under /usr/lib/jvm and beside the resolved /usr/bin/java. An asterisk marks that system default. It does not run Java, inspect containers or infer which runtime a service uses. Matching builds are grouped by vendor and version. Missing metadata is skipped.
+Local ext2/3/4, XFS and F2FS subtree mounts appear below the visible volume root with `(bind)` when the device numbers match. Capacity and inode alerts appear once. Remote mounts, Btrfs subvolumes, mounts without a visible root and detected project quotas stay separate.
 
-Red Hat full support excludes ELS. For CentOS, Rocky and AlmaLinux the RHEL date is a reference only. Temurin EOSL uses the last day of the published month for alerts. A minimum commitment (>=) is not an expiry date. Ubuntu Pro figures are upper bounds across eligible releases, not a subscription check. Unknown dates, bounds and reference dates do not trigger alerts. See [Canonical](https://ubuntu.com/toolchains/java) and lifecycle.ini.
+Only problems appear in `System alerts`. The existing `linux-motd.timer` runs `collect-software.sh` on startup and on the first tick after an hour has elapsed. A longer `NETWORK_INTERVAL` can delay that tick. Installation forces a refresh. The timestamp and alerts are cached in `/run/linux-motd/software.cache`. To refresh manually, run `sudo bash /opt/linux-motd/collect-software.sh --force`.
+
+`data/lifecycle.ini` and `data/compatibility.ini` ship with program updates. `data/VERSION` records the dataset version, schema and minimum program version. Upgrading from 1.5.0 removes the old top-level `lifecycle.ini`. Include the whole data directory in offline copies. There is no separate download yet.
+
+Checks are local. They never run applications, read database credentials or query a database.
+
+- Jenkins uses its active systemd service and the actual Java executable of its main process. The Ubuntu 22.04 cutoff comes from the Jenkins OS monitor. Java retirement concerns current Jenkins releases. Build toolchains are excluded.
+- Nextcloud 33, Bitrix main 26 and BookStack 26 require a PHP or Apache process with a recognizable working directory and version marker. Database checks require a live local socket visible via `ss` and an identifiable server package. Percona uses the MySQL minimum for Bitrix. Idle, remote or ambiguous dependencies may go undetected.
+- Duplicati uses the loaded system .NET library for runtime EOL. For .NET 10, minimum OS versions cover Ubuntu, Debian, CentOS and RHEL. Bundled runtimes can use Duplicati.Server.deps.json for OS checks and do not inherit system runtime EOL.
 
 ### OS support dates
 
-The OS name is followed by `EOL: YYYY-MM-DD` (End of Life), indicating the standard support end date when available. The same label is used after support ends. Ubuntu and Debian use the `eol` column in their native `/usr/share/distro-info/` CSV files; other native dates can be read from `SUPPORT_END` in `/etc/os-release`. If neither yields a valid date, the installation directory's `lifecycle.ini` supplies a fallback by exact `os:ID` section and `VERSION_ID` key. The bundled file is replaced on update and removed on uninstall. Dates are not downloaded during login, extended support is not queried, and derivatives do not inherit dates from their base distribution. An unavailable or invalid date is omitted. Colors are green for more than 180 days, yellow for 31–180 days and red for 30 days or less (including expired support). Generic `SUPPORT_END` has the meaning assigned by the distribution itself.
+The OS name is followed by `EOL: YYYY-MM-DD` (End of Life), indicating the standard support end date when available. The same label is used after support ends. Ubuntu and Debian use the `eol` column in their native `/usr/share/distro-info/` CSV files; other native dates can be read from `SUPPORT_END` in `/etc/os-release`. If neither yields a valid date, the installation directory's `data/lifecycle.ini` supplies a fallback by exact `os:ID` section and `VERSION_ID` key. The bundled file is replaced on update and removed on uninstall. Dates are not downloaded during login, extended support is not queried, and derivatives do not inherit dates from their base distribution. An unavailable or invalid date is omitted. Colors are green for more than 180 days, yellow for 31–180 days and red for 30 days or less (including expired support). Generic `SUPPORT_END` has the meaning assigned by the distribution itself.
 
 ### Lifecycle alerts
 
-System alerts show known OS support and upstream software EOL dates in yellow
-from 30 days before the last supported day, and red after that day. Checks use
-locally installed DEB/RPM package versions for PHP, MySQL, Percona Server,
-MariaDB, PostgreSQL, Firebird, Redis and Node.js. Duplicate branches are merged.
-Unknown dates and undetected installations are omitted. No repository origin,
-distribution backports, paid support, manually installed binaries or containers
-are assessed; an upstream EOL alert is not a vulnerability assessment.
+OS and compatibility warnings start 180 days before the last supported day. Installed software warnings start 30 days before it. The next day is critical. Checks cover DEB/RPM packages for PHP, MySQL, Percona Server, MariaDB, PostgreSQL, Firebird, Redis and Node.js. Java release files under /usr/lib/jvm and beside the resolved /usr/bin/java provide Red Hat full support dates without ELS and Temurin month-end estimates. Unknown dates and minimum commitments are omitted. Distribution backports, subscriptions and containers are outside scope.
 
 ### Package information and ZRAM
 

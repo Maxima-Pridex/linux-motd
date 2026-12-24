@@ -8,7 +8,7 @@ MOTD_HOOK_DIR=/etc/update-motd.d
 LANDSCAPE=$MOTD_HOOK_DIR/50-landscape-sysinfo
 DEFAULT=/opt/linux-motd
 MARKER='# Managed by linux-motd'
-FILES=(common.sh lifecycle.ini linux-motd.sh collect-network-fs.sh collect-updates.sh admin-common.sh config.sh uninstall.sh install.sh README.md README.ru.md CHANGELOG.md LICENSE VERSION)
+FILES=(common.sh collect-software.sh data/lifecycle.ini data/compatibility.ini data/VERSION linux-motd.sh collect-network-fs.sh collect-updates.sh admin-common.sh config.sh uninstall.sh install.sh README.md README.ru.md CHANGELOG.md LICENSE VERSION)
 # Only root-controlled paths may contain code executed by root/profile.d.
 trusted_path() {
     local p=$1 owner mode
@@ -340,11 +340,12 @@ PROFILE_EOF
 write_managed "$SERVICE" <<SERVICE_EOF
 $MARKER
 [Unit]
-Description=Dispatch linux-motd network filesystem collectors
+Description=Collect linux-motd network and software information
 [Service]
 Type=oneshot
+ExecStart=-/usr/bin/timeout -k 2 45 /bin/bash "$DEST/collect-software.sh"
 ExecStart=/bin/bash "$DEST/collect-network-fs.sh"
-TimeoutStartSec=60s
+TimeoutStartSec=110s
 SERVICE_EOF
 write_managed "$TIMER" <<TIMER_EOF
 $MARKER

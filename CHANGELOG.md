@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.0.0
+
+- Show software problems only. Cache local runtime and compatibility checks outside SSH login using the existing systemd timer.
+- Warn 180 days before OS or compatibility deadlines and 30 days before software EOL.
+- Group local bind mounts below their source volume and avoid duplicate usage alerts.
+- Move lifecycle and compatibility rules into a versioned data directory. Upgrade the legacy flat installer and support offline archives.
+
 ## 1.5.0
 
 - Show Java versions and the system default without starting Java. Report build-specific support information and warn for known Red Hat and Temurin deadlines.
