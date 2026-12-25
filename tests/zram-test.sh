@@ -3,7 +3,7 @@ set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 source ./common.sh
 load_config ./config.conf
-source <(sed -n '/^section() {/,/^os=/{ /^os=/!p; }' linux-motd.sh)
+source <(sed -n '/^section() {/,/^render_layout()/{ /^render_layout()/!p; }' linux-motd.sh)
 block=$(sed -n '/^if (( zt > 0 )); then$/,/^memory_count=/{ /^memory_count=/!p; }' linux-motd.sh)
 zt=100; mt=100; algorithms=(); zram_ram_denied=0; zram_alg_denied=0
 zstats=0; physical=0; orig=0; swap_denied=0

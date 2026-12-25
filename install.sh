@@ -76,7 +76,7 @@ if [[ -z $REPOSITORY && -e $STATE/repository ]]; then
 fi
 REPOSITORY=${REPOSITORY:-Maxima-Pridex/linux-motd}
 [[ $REPOSITORY =~ ^[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*$ && ${REPOSITORY##*/} != *.git ]] || { echo 'Invalid GitHub repository (expected owner/name).' >&2; exit 1; }
-for f in "$PROFILE" "$SERVICE" "$TIMER" /etc/systemd/system/linux-motd-updates.service /etc/systemd/system/linux-motd-updates.timer; do managed_or_absent "$f" || { echo "Refusing to overwrite an unmanaged file: $f" >&2; exit 1; }; done
+for f in "$PROFILE" "$SERVICE" "$TIMER" /etc/systemd/system/linux-motd-snapshot.{service,timer} /etc/systemd/system/linux-motd-updates.service /etc/systemd/system/linux-motd-updates.timer; do managed_or_absent "$f" || { echo "Refusing to overwrite an unmanaged file: $f" >&2; exit 1; }; done
 # Avoid two login hooks/timers and conflicting ownership of Ubuntu's MOTD.
 # Preview installations under the former name must be uninstalled first.
 if [[ ${1:-} != --uninstall && ( -e /etc/system-info/install-path || -e /etc/profile.d/system-info.sh || -e /etc/systemd/system/system-info.timer ) ]]; then
@@ -210,7 +210,7 @@ if [[ -f $STATE/install-path ]]; then
     # Missing integration files or new configuration keys require repair even
     # when all managed program files are identical.
     if [[ ! -f $DEST/config.conf ]]; then changed=1; fi
-    for f in "$PROFILE" "$SERVICE" "$TIMER"; do
+    for f in "$PROFILE" "$SERVICE" "$TIMER" /etc/systemd/system/linux-motd-snapshot.{service,timer}; do
         [[ -f $f ]] || changed=1
     done
     if ( source "$SRC/common.sh"; load_config "$cfg"; (( SHOW_UPDATES )) ); then

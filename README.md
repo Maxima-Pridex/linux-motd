@@ -5,16 +5,13 @@
 Lightweight Linux resource summary for interactive SSH logins.
 No external APIs at login, extra packages, or permanently running collector process.
 
-**Version 2.0.2 — interactive SSH summary for all users, ZRAM, update schedules and OS/software EOL alerts.** Targets Ubuntu 22.04+, CentOS Stream 9,
-Debian 12+, Rocky Linux 9 and AlmaLinux 9 with Bash and systemd. Tested in a
-Debian container and with simulated mounts/installer; live SSH/systemd and
-network filesystem failure tests on target servers are still required.
+**Version 2.1.0** · Ubuntu 22.04+, Debian 12+, CentOS Stream 9, Rocky Linux 9 and AlmaLinux 9 with Bash and systemd.
 
 ```text
-Linux MOTD v2.0.2  portal  https://github.com/Maxima-Pridex/linux-motd
+Linux MOTD v2.1.0  portal  https://github.com/Maxima-Pridex/linux-motd
 
 OS: CentOS Stream 9                       Kernel: 5.14.0
-Uptime: 12d 4h 15m                        Time: 2026-12-12 13:15:00 MSK
+Uptime: 12d 4h 15m                        Snapshot: 2026-12-12 13:15:00 MSK
 CPU: Intel Xeon (4C / 8T)                 Load: 0.24 / 0.31 / 0.28
 Network: eth0 10.0.10.50/24
 
@@ -83,8 +80,7 @@ It downloads the current `main` archive into a private temporary directory and
 hands control to the downloaded installer. The new installer validates its own
 managed files and Bash syntax, lists added, changed and unchanged files, and asks
 for confirmation before updating (`[Y/n]`: Enter accepts; `n` cancels). If unchanged, it exits without reinstalling unless integration needs repair.
-The saved path and configuration are retained, except that upgrading from 0.x to 1.0.0 switches `SHOW_BARS=1` to `0` once, explicitly listed in the approved update plan. Re-enable bars using `config.sh` if desired. Download or validation failures
-occur before installation changes.
+The installer preserves the path and configuration. It downloads and validates the source before applying changes.
 
 For unattended installation or updates, pass `-y` (or `--yes`):
 
@@ -96,13 +92,8 @@ The flag is forwarded to the downloaded installer. The update plan is still
 printed, but confirmation is skipped; on a fresh install it selects
 `/opt/linux-motd`. The saved installation path and configuration are retained on update.
 The bundled lifecycle data is replaced on update. The optional BitrixVM menu change keeps its default
-No; safety checks are unchanged. To move from a version that does not recognize
-`-y`, either update interactively once or download the fresh standalone installer
-and run it with `-y`.
+No. The installer keeps its safety checks.
 
-When upgrading from 0.1.5 or earlier, the old installer may show its incomplete
-preview first. To avoid a second confirmation, use the standalone download
-command above once instead; the saved installation directory is reused.
 GitHub access requires `curl` and `tar`; no internet access is needed for
 login or periodic filesystem collection. The source defaults to
 `Maxima-Pridex/linux-motd`; to use another GitHub owner/repository,
@@ -119,10 +110,6 @@ sudo bash /opt/linux-motd/uninstall.sh
 Uninstall asks for explicit confirmation (`[y/N]`), disables the timers, removes the managed units and profile hook,
 restores the original Ubuntu MOTD hooks it disabled where applicable, and retains
 `config.conf`. It does not remove other files or the installation directory.
-If a package upgrade recreated a conflicting landscape symlink, the installer
-warns and preserves the saved symlink instead of overwriting an unrelated file.
-Managed legacy backup links are migrated automatically to a name ending in `~`,
-which is ignored by both normal and LSB run-parts.
 
 ### BitrixVM login menu
 
@@ -140,59 +127,21 @@ profiles are not modified. If restoration is unsafe or the block was edited,
 a warning is printed and the saved state is retained for manual review.
 Other third-party login menus are not modified.
 
-## Operation
+## SSH and background collection
 
-- Automatic output is limited to interactive SSH login shells that source
-  `/etc/profile.d`, for all users. The summary runs with the logged-in user's
-  permissions; no sudo is needed. Explicit access errors are labeled
-  `Permission denied` (or `Denied` in compact fields). No PAM or SSH configuration is
-  modified. Other shells (e.g. fish) are not supported for automatic output.
-- Ubuntu's standard `50-landscape-sysinfo` hook is disabled system-wide while
-  installed. On Ubuntu, `00-header`, `10-help-text` and `91-release-upgrade` are also
-  disabled by removing execute permission (or saving a symlink under an ignored
-  name). Ubuntu MOTD news is disabled using `ENABLED=0` in `/etc/default/motd-news`;
-  its executable and timer remain intact. Upgrades restore the original mode or
-  link saved by older linux-motd versions and clear a legacy 203/EXEC failure
-  after restoring the executable. Uninstall restores the original ENABLED line
-  only if the managed line is unchanged; unusual configurations are left untouched. Known update and
-  reboot notices are suppressed only when corresponding linux-motd features
-  support them; the Ubuntu unattended-upgrades kept-back notice is replaced by
-  a filtered System alerts warning when update collection is enabled. End-of-support
-  and other notices remain. Release availability can still be checked manually. These hook changes affect all users, including non-admins; uninstall
-  restores only saved original states. Package upgrades may re-enable hooks;
-  rerunning the installer repairs the three presentation hooks, migrates legacy news hook state and repairs the replaced
-  unattended-upgrades hook after approval.
-- CPU, memory, uptime, load, global non-container IPs, local filesystem stats
-  and Ubuntu reboot-required marker are obtained at invocation. Inode usage is
-  shown as a warning when a threshold is reached. Filesystem usage is calculated
-  with the same available-block basis as `df`; reserved blocks are not counted
-  as free. Unconfigured swap is labeled as such.
-- Mount discovery reads `/proc/self/mountinfo`, without traversing directories.
-  Common local filesystem types are recognized; common remote types and generic
-  FUSE are collected in the background. Pseudo filesystems, overlay, loop,
-  snap and typical container internals are excluded. Unmounted autofs targets
-  are not triggered; nested mounts beneath an indirect autofs parent are
-  intentionally omitted. Unknown types are omitted. Global IPv4 and IPv6 addresses
-  are shown, excluding typical virtual container interfaces.
-- `linux-motd.timer` runs a dispatcher about 30 seconds after boot and every
-  300 seconds after each dispatcher run. Installation requests an immediate
-  first collection. A separate transient systemd service and lock per remote
-  mount isolate failures; the worker's start timeout is 15 seconds. The login
-  script never explicitly queries detected remote mounts. The cache is atomic,
-  validated, tied to mount identity, and stored in `/run/linux-motd/cache`.
-  It is rebuilt after reboot. Missing, stale, and failed values are labeled.
-- A kernel D-state process cannot always be terminated. The per-mount lock
-  prevents overlapping queries to the same target while such a process remains.
-  A different mount can still be collected. The worker does not make arbitrary
-  external requests; a filesystem's own statfs may contact its configured server.
+The profile hook runs once per interactive SSH login for users whose shell reads `/etc/profile.d`. SCP, SFTP and remote commands receive no summary. The installed script also reads the snapshot when launched manually. Use `--live` for local diagnostics. The network filesystem, software and package collectors keep their own caches in both modes.
+
+- The root service `linux-motd-snapshot.service` collects local metrics, addresses, service states and schedules. Its timer runs shortly after boot and 60 seconds after each completed collection. It atomically replaces `/run/linux-motd/summary.cache`. The data is readable by all local users.
+- The terminal chooses the layout, colors, bars and wrapping at display time. `Snapshot` shows collection time. Data older than 150 seconds is marked stale. Missing or invalid data triggers a short notice. Login never starts a collection.
+- `linux-motd.timer` handles remote filesystem workers every 300 seconds by default. Software checks run about hourly. The package timer is independent.
+- On Ubuntu the installer suppresses duplicate Landscape, header, help, news and release-upgrade output. It preserves the original settings for removal. Package hooks follow the update settings.
 
 ## Configuration
 
 Run `sudo bash /opt/linux-motd/config.sh` to edit `config.conf` in the installation directory, validate the edited copy and apply settings. `0` and `1` toggle features.
 Defaults: warning 80%, critical 90%, 20-character bars, network interval 300s,
 colors, IP, CPU model and network filesystems enabled; bars disabled (`SHOW_BARS=0`).
-Since 1.4.0, the obsolete `ADMIN_GROUPS` setting is removed during upgrades. The configuration editor reapplies timers when interval or integration settings change. `SHOW_NETWORK_FS=0`
-causes the dispatcher to exit without collecting.
+Use `SHOW_NETWORK_FS=0` to skip remote filesystem collection.
 
 ### Bind mounts and software checks
 
@@ -200,7 +149,7 @@ Local ext2/3/4, XFS and F2FS subtree mounts appear below the visible volume root
 
 Only problems appear in `System alerts`. The existing `linux-motd.timer` runs `collect-software.sh` on startup and on the first tick after an hour has elapsed. A longer `NETWORK_INTERVAL` can delay that tick. Installation forces a refresh. The timestamp and alerts are cached in `/run/linux-motd/software.cache`. To refresh manually, run `sudo bash /opt/linux-motd/collect-software.sh --force`.
 
-`data/lifecycle.ini` and `data/compatibility.ini` ship with program updates. `data/VERSION` records the dataset version, schema and minimum program version. Upgrading from 1.5.0 removes the old top-level `lifecycle.ini`. Include the whole data directory in offline copies. There is no separate download yet.
+`data/lifecycle.ini` and `data/compatibility.ini` ship with program updates. `data/VERSION` records the dataset version, schema and minimum program version. Include the whole data directory in offline copies. There is no separate download yet.
 
 Checks are local. They never run applications, read database credentials or query a database.
 
@@ -214,7 +163,7 @@ The OS name is followed by `EOL: YYYY-MM-DD` (End of Life), indicating the stand
 
 ### Lifecycle alerts
 
-OS and installed software warnings start 30 days before the last supported day. Application compatibility warnings start 180 days before it. The next day is critical. Checks cover DEB/RPM packages for PHP, MySQL, Percona Server, MariaDB, PostgreSQL, Firebird, Redis and Node.js. Java release files under /usr/lib/jvm and beside the resolved /usr/bin/java provide Red Hat full support dates without ELS and Temurin month-end estimates. Unknown dates and minimum commitments are omitted. Distribution backports, subscriptions and containers are outside scope.
+All dated software and compatibility checks use WARNING for 31–180 days remaining and CRITICAL for 30 days or less, including expired dates. Listening addresses do not affect severity. OS alerts start at 30 days and become critical after the last supported day. Checks cover DEB/RPM packages for PHP, MySQL, Percona Server, MariaDB, PostgreSQL, Firebird, Redis and Node.js. Java release files under /usr/lib/jvm and beside the resolved /usr/bin/java provide Red Hat full support dates without ELS and Temurin month-end estimates. Unknown dates and minimum commitments are omitted. Distribution backports, subscriptions and containers are outside scope.
 
 ### Package information and ZRAM
 
@@ -307,37 +256,20 @@ a separate CRITICAL alert for Total swap. RAM and other swap retain their
 configured thresholds. With SHOW_ZRAM=0 the combined Swap row uses the standard thresholds.
 
 
-New settings: `SHOW_SYSTEM_TIME`, `SHOW_UPDATES`, `SHOW_FAILED_SERVICES`,
+Settings: `SHOW_SYSTEM_TIME`, `SHOW_UPDATES`, `SHOW_FAILED_SERVICES`,
 `SHOW_REBOOT_REQUIRED`, `SHOW_PROJECT_URL`, `SHOW_ZRAM` (all default 1), and
 `UPDATE_CHECK_INTERVAL=3600`. Missing new settings are added on upgrade without
 replacing existing values. `config.sh` uses VISUAL or EDITOR as an executable
 name, falling back to nano or vi. Invalid edits are rejected.
 
-## Diagnostics and limitations
+## Diagnostics
 
-```sh
-systemctl status linux-motd.timer linux-motd-updates.timer
-journalctl -u linux-motd-updates.service -n 50 --no-pager
-systemctl list-timers linux-motd.timer
-journalctl -u linux-motd.service -n 50 --no-pager
-systemctl list-units 'linux-motd-fs-*'
-systemctl start --no-block linux-motd.service
+```bash
+systemctl list-timers --all 'linux-motd*'
+journalctl -u linux-motd-snapshot.service -n 30 --no-pager
+sudo systemctl start linux-motd-snapshot.service
+/opt/linux-motd/linux-motd.sh --cached
+/opt/linux-motd/linux-motd.sh --live
 ```
 
-A live mount change between reading mountinfo and collecting local stats cannot
-be made race-free in a shell script. Local storage failure or remote-backed
-block devices (e.g. iSCSI presenting as ext4) can still block a local `stat`.
-Unknown local filesystem types are intentionally omitted. A strict guarantee
-against every storage-related login delay would require caching local stats too.
-NSS group resolution is limited to one second in the usual case, but kernel
-or NSS failures may behave differently. SSH server/PAM and OS delays unrelated
-to this tool are outside its scope. Cached network capacity can be inaccurate
-if the filesystem driver reports synthetic capacity (some WebDAV servers do).
-
-Before production rollout, run `bash tests/self-test.sh` in the source tree and
-perform live tests listed in `tests/acceptance.md` on both target distributions.
-
-MIT license.
-
-
-**Earlier preview:** If `linux-system-info` was installed, uninstall it using its original `install.sh --uninstall` first. Its `config.conf` is retained; copy it into the new dedicated installation directory before installing if you need the old settings.
+[Acceptance checklist](tests/acceptance.md) · MIT

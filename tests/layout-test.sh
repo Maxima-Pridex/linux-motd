@@ -24,7 +24,7 @@ mock_virt=kvm; cpu_topology 6; [[ $CPU_TOPOLOGY == '6 vCPU' && $CPU_SOCKETS == 1
 mock_virt=container; cpu_topology 6; [[ $CPU_TOPOLOGY == '6 logical CPUs' ]]
 # Exercise the exact renderer with deterministic portal-like data.
 # Only extract definitions (no host collection or installed configuration).
-source <(sed -n '/^section() {/,/^os=/{ /^os=/!p; }' linux-motd.sh)
+source <(sed -n '/^section() {/,/^render_layout()/{ /^render_layout()/!p; }' linux-motd.sh)
 GREEN= YELLOW= RED= DIM= RESET= BLUE= FULL='#' EMPTY='-'
 SHOW_BARS=0
 cpu='CPU: AMD EPYC 7763 64-Core Processor (6 vCPU)'

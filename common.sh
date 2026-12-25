@@ -143,23 +143,24 @@ lifecycle_date() {
 
 # The date is inclusive; the next calendar day is the first expired day.
 lifecycle_warning() {
-    local label=$1 end=$2 today=$3 a b days unit=days horizon=${4:-30}
+    local label=$1 end=$2 today=$3 a b days unit=days horizon=${4:-180} critical=${5:-30} color=yellow
     os_support_valid_date "$end" && os_support_valid_date "$today" || return 0
     a=$(date -u -d "$today" +%s) || return 0
     b=$(date -u -d "$end" +%s) || return 0
     days=$(((b-a)/86400))
     (( days == 1 || days == -1 )) && unit=day
+    (( days <= critical )) && color=red
     if (( days < 0 )); then
         printf 'red|%s ended %s (%d %s ago)\n' "$label" "$end" "$((-days))" "$unit"
     elif (( days == 0 )); then
-        printf 'yellow|%s ends today (%s)\n' "$label" "$end"
+        printf '%s|%s ends today (%s)\n' "$color" "$label" "$end"
     elif (( days <= horizon )); then
-        printf 'yellow|%s ends %s (%d %s left)\n' "$label" "$end" "$days" "$unit"
+        printf '%s|%s ends %s (%d %s left)\n' "$color" "$label" "$end" "$days" "$unit"
     fi
     return 0
 }
 
-os_lifecycle_warning() { lifecycle_warning "$1 support" "$2" "$3" 30; }
+os_lifecycle_warning() { lifecycle_warning "$1 support" "$2" "$3" 30 -1; }
 
 lifecycle_alerts() {
     local ini=$1 today=$2 os_end=$3 os_name=$4 product branch end inventory

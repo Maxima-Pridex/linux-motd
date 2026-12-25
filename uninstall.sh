@@ -12,6 +12,9 @@ read -r -p 'Uninstall linux-motd? [y/N]: ' answer
     stock_extra restore 90-updates-available
     stock_extra restore 98-reboot-required
     stock_extra restore 92-unattended-upgrades
+    if [[ -f $SNAP_TIMER ]]; then systemctl disable --now linux-motd-snapshot.timer; fi
+    if [[ -f $SNAP_SERVICE ]]; then systemctl stop linux-motd-snapshot.service; fi
+    rm -f -- "$SNAP_TIMER" "$SNAP_SERVICE" /run/linux-motd/summary.cache
     if [[ -f $UP_TIMER ]]; then systemctl disable --now linux-motd-updates.timer; fi
     if [[ -f $UP_SERVICE ]]; then systemctl stop --no-block linux-motd-updates.service; fi
     rm -f -- "$UP_TIMER" "$UP_SERVICE" /run/linux-motd/updates.cache

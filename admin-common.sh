@@ -137,6 +137,8 @@ bitrix_restore() {
 }
 # END BitrixVM integration
 
+SNAP_SERVICE=/etc/systemd/system/linux-motd-snapshot.service
+SNAP_TIMER=/etc/systemd/system/linux-motd-snapshot.timer
 UP_SERVICE=/etc/systemd/system/linux-motd-updates.service
 UP_TIMER=/etc/systemd/system/linux-motd-updates.timer
 # Keep backup links in the same directory (relative targets remain valid),
@@ -274,7 +276,7 @@ admin_init() {
     trusted_path "$STATE" && [[ -f $STATE/install-path && ! -L $STATE/install-path ]] || { echo 'Installation not found.' >&2; return 1; }
     IFS= read -r DEST < "$STATE/install-path"
     trusted_path "$DEST" && [[ $BASE == "$DEST" ]] || { echo 'Unsafe or incorrect installation path.' >&2; return 1; }
-    for f in "$PROFILE" "$SERVICE" "$TIMER" "$UP_SERVICE" "$UP_TIMER"; do managed_or_absent "$f" || { echo "Unmanaged file: $f" >&2; return 1; }; done
+    for f in "$PROFILE" "$SERVICE" "$TIMER" "$UP_SERVICE" "$UP_TIMER" "$SNAP_SERVICE" "$SNAP_TIMER"; do managed_or_absent "$f" || { echo "Unmanaged file: $f" >&2; return 1; }; done
 }
 apply_update_configuration() {
     if (( SHOW_UPDATES )); then
@@ -359,6 +361,26 @@ Unit=linux-motd.service
 [Install]
 WantedBy=timers.target
 TIMER_EOF
+write_managed "$SNAP_SERVICE" <<EOF
+$MARKER
+[Unit]
+Description=Build the Linux MOTD login snapshot
+[Service]
+Type=oneshot
+ExecStart=/bin/bash "$DEST/linux-motd.sh" --refresh
+TimeoutStartSec=30s
+EOF
+write_managed "$SNAP_TIMER" <<EOF
+$MARKER
+[Unit]
+Description=Refresh the Linux MOTD login snapshot
+[Timer]
+OnBootSec=5s
+OnUnitInactiveSec=60s
+AccuracySec=1s
+[Install]
+WantedBy=timers.target
+EOF
 # Suppress duplicate system summary and Ubuntu presentation-only messages.
 stock_landscape disable
 if grep -Eq '^ID="?ubuntu"?$' /etc/os-release; then stock_presentation disable; fi
@@ -368,4 +390,6 @@ systemctl restart linux-motd.timer
 systemctl start --no-block linux-motd.service
 
 apply_update_configuration
+systemctl start linux-motd-snapshot.service
+systemctl enable --now linux-motd-snapshot.timer
 }

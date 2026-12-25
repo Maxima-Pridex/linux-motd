@@ -45,6 +45,8 @@ validate_config "$DEST/config.conf"
 cp -r common.sh linux-motd.sh data VERSION "$work/"
 cp config.conf "$work/config.conf"
 printf 'ADMIN_GROUPS=nonexistent-group\n' >> "$work/config.conf"
+sed -i "s|/run/linux-motd|$work/run|g" "$work/common.sh" "$work/linux-motd.sh"
+bash "$work/linux-motd.sh" --refresh
 if command -v script >/dev/null; then
     (cd "$work"; SSH_TTY=/dev/pts/test SSH_CONNECTION='127.0.0.1 12345 127.0.0.1 22' NO_COLOR=1 \
         script -qec 'stty cols 120; bash ./linux-motd.sh --login' /dev/null) > "$work/output"
@@ -67,3 +69,21 @@ PATH="$work/bin:$PATH" COLUMNS=120 bash "$work/linux-motd.sh" > "$work/denied-ou
 grep -Fq 'Permission denied' "$work/denied-output"
 grep -Fq 'System updates' "$work/denied-output"
 printf 'PASS: all-user PTY output, noninteractive guards, config migration and permission classification.\n'
+# The reader must work with neither probe commands nor access to the live mount table.
+echo 'read_mounts() { exit 97; }' >> "$work/common.sh"
+reader() { PATH=/missing LC_ALL=C NO_COLOR=1 /bin/bash "$work/linux-motd.sh" --cached; }
+cache=$work/run/summary.cache
+[[ $(stat -c %a "$cache") == 644 ]]
+for columns in 40 60 80 93 100 120 157 160 200; do
+    frame=$(COLUMNS=$columns reader)
+    [[ $frame == *'Snapshot:'* && $frame == *'System updates'* && $frame != *$'\033'* ]]
+done
+printf '1000000000' | dd of="$cache" bs=1 seek=6 conv=notrunc status=none
+[[ $(reader) == *'snapshot stale'* ]]
+printf 'broken' > "$cache"
+if reader > "$work/result"; then exit 1; fi
+grep -q 'unavailable' "$work/result"
+rm "$cache"
+if reader > "$work/result"; then exit 1; fi
+grep -q 'pending' "$work/result"
+echo 'PASS: cached rendering without probes, permissions, stale, invalid and missing snapshots.'

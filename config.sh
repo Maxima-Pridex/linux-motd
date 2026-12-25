@@ -29,5 +29,7 @@ load_config "$work"
 chmod 0644 "$work"; mv -fT -- "$work" "$config"
 if [[ $old_network != "$NETWORK_INTERVAL" || $old_updates != "$UPDATE_CHECK_INTERVAL" || $old_show != "$SHOW_UPDATES" || $old_reboot != "$SHOW_REBOOT_REQUIRED" ]]; then
     apply_configuration
+else
+    systemctl restart linux-motd-snapshot.service
 fi
 echo 'Configuration applied.'

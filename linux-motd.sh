@@ -1,26 +1,42 @@
 #!/usr/bin/env bash
 set -u
-BASE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P) || exit 1
-source "$BASE/common.sh"
-load_config "$BASE/config.conf"
-if [[ ${1:-} == --login ]]; then
+(( $# <= 1 )) || exit 2
+run_mode=${1:-}
+if [[ $run_mode == --login ]]; then
     [[ -n ${SSH_TTY:-} && -n ${SSH_CONNECTION:-} && -t 0 && -t 1 ]] || exit 0
-elif [[ $# != 0 ]]; then
-    echo 'Usage: linux-motd.sh [--login]' >&2; exit 2
 fi
-
-GREEN= YELLOW= RED= DIM= RESET= BLUE=
-if (( SHOW_COLORS )) && [[ -t 1 && ${TERM:-dumb} != dumb && ! -v NO_COLOR ]]; then
-    GREEN=$'\033[32m'; YELLOW=$'\033[33m'; RED=$'\033[31m'; DIM=$'\033[2m'; RESET=$'\033[0m'; BLUE=$'\033[36m'
-fi
-FULL='#'; EMPTY='-'
-if [[ $(locale charmap 2>/dev/null) == UTF-8 ]]; then FULL='█'; EMPTY='░'; fi
-export LC_ALL=C
 cols=${COLUMNS:-80}
 if [[ -t 1 ]]; then
     size=$(stty size 2>/dev/null <&3) && [[ ${size##* } =~ ^[1-9][0-9]{0,3}$ ]] && cols=${size##* }
 fi 3<&1
 [[ $cols =~ ^[0-9]{1,4}$ ]] && (( cols > 0 )) || cols=80
+
+# A checkout can still be previewed without installing systemd units.
+if [[ -z $run_mode && -r /etc/linux-motd/install-path ]]; then
+    IFS= read -r installed < /etc/linux-motd/install-path || installed=
+    [[ ${BASH_SOURCE[0]} -ef $installed/linux-motd.sh ]] && run_mode=--cached
+fi
+case $run_mode in
+    --cached|--login|''|--refresh|--live) ;;
+    *) echo 'Usage: linux-motd.sh [--cached|--live|--refresh|--login]' >&2; exit 2 ;;
+esac
+BASE=${BASH_SOURCE[0]%/*}
+[[ $BASE != "${BASH_SOURCE[0]}" ]] || BASE=.
+source "$BASE/common.sh" || exit 1
+load_config "$BASE/config.conf"
+GREEN= YELLOW= RED= DIM= RESET= BLUE=
+if (( SHOW_COLORS )) && [[ -t 1 && ${TERM:-dumb} != dumb && ! -v NO_COLOR ]]; then
+    GREEN=$'\033[32m'; YELLOW=$'\033[33m'; RED=$'\033[31m'; DIM=$'\033[2m'; RESET=$'\033[0m'; BLUE=$'\033[36m'
+fi
+FULL='#'; EMPTY='-'
+case ${LC_ALL:-${LC_CTYPE:-${LANG:-}}} in
+    *[Uu][Tt][Ff]-8*|*[Uu][Tt][Ff]8*) FULL='█'; EMPTY='░' ;;
+esac
+export LC_ALL=C
+# Only symbolic status values cross the cache boundary.
+if [[ $run_mode == --refresh ]]; then
+    GREEN=green YELLOW=yellow RED=red DIM=dim
+fi
 section() { printf '\n%s%s%s\n' "$BLUE" "$1" "$RESET"; }
 second_col=0
 pair() {
@@ -141,7 +157,7 @@ render_resources() {
             else printf '  Used: %s\n  Total: %s\n  Free: %s\n' "$used" "$total" "$free"; fi
         fi
         [[ -z $detail ]] || printf '  %s%s%s\n' "$DIM" "$detail" "$RESET"
-        [[ -z $note ]] || printf '  %s\n' "$note"
+        [[ -z $note ]] || printf '  %s%s%s\n' "$YELLOW" "$note" "$RESET"
         render_binds "$i"
     done
 }
@@ -151,10 +167,10 @@ render_alerts() {
     # CRITICAL, FAILED, WARNING; system messages precede software lifecycle alerts.
     for severity in red yellow; do
         if [[ $severity == yellow ]]; then
-            while IFS= read -r unit; do
+            for unit in "${failed[@]}"; do
                 [[ -n $unit ]] || continue
                 printf '%sFAILED: %s%s\n' "$RED" "$unit" "$RESET"
-            done < <(printf '%s\n' "${failed[@]}" | LC_ALL=C sort -f)
+            done
         fi
         for entry in "${warns[@]}"; do
             IFS='|' read -r label p what <<< "$entry"
@@ -173,13 +189,170 @@ render_alerts() {
         fi
         case $severity in red) color=$RED; prefix=CRITICAL;; yellow) color=$YELLOW; prefix=WARNING;; esac
         # OS lifecycle is a system alert. Sort software by product name, not severity or date.
-        while IFS='|' read -r level message; do
+        for entry in "${os_eol_alerts[@]}" "${eol_alerts[@]}"; do
+            IFS='|' read -r level message <<< "$entry"
             [[ $level == "$severity" ]] || continue
             printf '%s%s%s\n' "$color" "$(motd_wrap_line "$cols" "$prefix: $message")" "$RESET"
-        done < <(printf '%s\n' "${os_eol_alerts[@]}"; printf '%s\n' "${eol_alerts[@]}" | LC_ALL=C sort -f -t '|' -k2)
+        done
     done
     return 0
 }
+
+render_layout() {
+    local cols=$1
+    # Fit the largest useful left label, including full ZRAM descriptions, while
+    # reserving the actual right fields and the minimum resource-table spacing.
+    right_need=0
+    for field in "$kernel" "$clock" "$load"; do
+        (( ${#field} > right_need )) && right_need=${#field}
+    done
+    update_labels=()
+    if (( SHOW_UPDATES )); then
+        # Bound the formatted dates and validated 12-digit update counts.
+        for field in 'Last update: 0000-00-00 00:00' 'Security: 000000000000'; do
+            (( ${#field} > right_need )) && right_need=${#field}
+        done
+        update_labels=('Last check: ~0000-00-00 00:00' 'Available: 000000000000')
+    fi
+    uw=4; tw=5; fw=4
+    for i in "${!labels[@]}"; do
+        (( ${#useds[i]} > uw )) && uw=${#useds[i]}
+        (( ${#totals[i]} > tw )) && tw=${#totals[i]}
+        (( ${#frees[i]} > fw )) && fw=${#frees[i]}
+        (( ${#statuses[i]} > right_need )) && right_need=${#statuses[i]}
+    done
+    need=$((4+uw+tw+fw+3)); (( need > right_need )) && right_need=$need
+    # Keep room for the minimum visible bar when explicitly enabled and feasible.
+    if (( SHOW_BARS && cols >= 11+need+6 && need+6 > right_need )); then right_need=$((need+6)); fi
+    layout_labels=()
+    for i in "${!labels[@]}"; do
+        [[ -z ${details[i]} ]] || layout_labels+=("${labels[i]} ${details[i]}")
+    done
+    second_col=$(layout_column "$cols" "$right_need" Resources "$osline" "$uptime" "$cpu" "${labels[@]}" "${layout_labels[@]}" "${update_labels[@]}")
+    printf '\n%s%s%s' "$BLUE" "$title" "$RESET"
+    if (( SHOW_PROJECT_URL )); then if (( ${#title}+2+${#url} <= cols )); then printf '  %s%s%s' "$DIM" "$url" "$RESET"; else printf '\n%s%s%s' "$DIM" "$url" "$RESET"; fi; fi
+    printf '\n\n'
+    pair "$os_full" "$kernel" "$kernel" "$os_painted"; pair "$uptime" "$clock"; pair "$cpu" "$load"
+    if (( SHOW_IP )); then
+        network=Network:\ ; sep=; found=0
+        if (( have_ip )); then
+            while IFS= read -r item; do
+                [[ -n $item ]] || continue; found=1
+                item=$(clean "$item")
+                if (( ${#network}+${#sep}+${#item} > cols && ${#network} > 9 )); then printf '%s\n' "$network"; network="         $item"; else network+="$sep$item"; fi; sep=', '
+            done <<< "$addresses"
+            (( found )) || network+='No global addresses'
+        else network+='ip command unavailable'; fi
+        printf '%s\n' "$network"
+    fi
+    render_resources
+    (( shown )) || printf '  No supported filesystems found.\n'
+    if (( SHOW_UPDATES )); then
+        section 'System updates'
+        left="Available: $available"; right="Security: $security"
+        if (( ${#left}+2 <= second_col && second_col+${#right} <= cols )); then
+            printf 'Available: %s%s%s%*sSecurity: %s%s%s\n' "$ac" "$available" "$RESET" "$((second_col-${#left}))" '' "$sc" "$security" "$RESET"
+        else printf 'Available: %s%s%s\nSecurity: %s%s%s\n' "$ac" "$available" "$RESET" "$sc" "$security" "$RESET"; fi
+        pair "Last check: $check_display" "Last update: $last_update"
+        motd_wrap_line "$cols" "Auto update: $schedule"
+        if (( cache_denied )); then printf '%s  Permission denied (update cache)%s\n' "$YELLOW" "$RESET"
+        elif [[ $collected =~ ^[0-9]+$ ]] && (( collected > 0 )); then
+            if (( now-collected > UPDATE_CHECK_INTERVAL*2+60 )); then printf '%s  Cached data stale%s\n' "$YELLOW" "$RESET"; fi
+        else printf '  Pending collection / no cached data\n'; fi
+        if [[ $checked =~ ^[0-9]+$ ]] && (( now-checked > 172800 )); then printf '%s  Last package check older than 2 days%s\n' "$YELLOW" "$RESET"; fi
+    fi
+    if (( ${#warns[@]} || ${#alerts[@]} || ${#failed[@]} || ${#os_eol_alerts[@]} || ${#eol_alerts[@]} )); then
+        render_alerts
+    fi
+    printf '\n'
+}
+
+# NUL-delimited values in fixed order. Only names from these lists are
+# assigned. Never source the cache or interpret its contents as shell code.
+snapshot=$CACHE_ROOT/summary.cache
+fields=(now title url osline OS_SUPPORT_LEVEL OS_SUPPORT_TEXT kernel uptime clock cpu load
+    have_ip addresses shown memory_count zt st available security ac sc check_display
+    last_update schedule collected checked cache_denied)
+lists=(labels uses useds totals frees notes details statuses statuscolors
+    warns alerts failed os_eol_alerts eol_alerts row_parents bind_parents bind_paths)
+
+save_snapshot() {
+    local key i tmp
+    row_parents=(); bind_parents=(); bind_paths=()
+    for i in "${!labels[@]}"; do row_parents+=("${bind_rows[i]:-}"); done
+    for i in "${!M_PARENT[@]}"; do
+        bind_parents+=("${M_PARENT[i]}"); bind_paths+=("$(clean "${M_TARGET[i]}")")
+    done
+    install -d -m 0755 "$CACHE_ROOT" || return 1
+    tmp=$(mktemp "$CACHE_ROOT/.summary.XXXXXXXX") || return 1
+    trap 'rm -f -- "$tmp"; trap - RETURN' RETURN
+    {
+        printf 'MOTD1\0' || return 1
+        for key in "${fields[@]}"; do printf '%s\0' "${!key-}" || return 1; done
+        for key in "${lists[@]}"; do
+            local -n items=$key
+            printf '%s\0' "${#items[@]}" || return 1
+            if (( ${#items[@]} )); then printf '%s\0' "${items[@]}" || return 1; fi
+        done
+        printf 'END\0' || return 1
+    } > "$tmp" || return 1
+    chmod 0644 "$tmp" && mv -fT -- "$tmp" "$snapshot"
+}
+
+restore_snapshot() {
+    local key n pos=1 value i
+    local -a data
+    [[ -r $snapshot ]] && mapfile -d '' -t data < "$snapshot" || return 1
+    [[ ${data[0]-} == MOTD1 ]] || return 1
+    for key in "${fields[@]}"; do
+        printf -v "$key" '%s' "${data[pos]-}"
+        ((pos++))
+    done
+    for key in "${lists[@]}"; do
+        n=${data[pos]-}; ((pos++))
+        [[ $n =~ ^(0|[1-9][0-9]{0,5})$ ]] && (( pos+n < ${#data[@]} )) || return 1
+        local -n items=$key
+        items=("${data[@]:pos:n}")
+        ((pos+=n))
+    done
+    [[ ${data[pos]-} == END && $now =~ ^[1-9][0-9]{8,10}$ ]] || return 1
+    (( pos+1 == ${#data[@]} )) || return 1
+    for value in "$have_ip" "$shown" "$memory_count" "$zt" "$st" "${cache_denied:-0}" "${uses[@]}"; do
+        [[ -z $value || $value =~ ^(0|[1-9][0-9]{0,17})$ ]] || return 1
+    done
+    for key in uses useds totals frees notes details statuses statuscolors row_parents; do
+        local -n column=$key
+        (( ${#column[@]} == ${#labels[@]} )) || return 1
+    done
+    (( ${#bind_paths[@]} == ${#bind_parents[@]} )) || return 1
+    bind_rows=("${row_parents[@]}"); M_PARENT=("${bind_parents[@]}"); M_TARGET=("${bind_paths[@]}")
+    for key in ac sc OS_SUPPORT_LEVEL "${!statuscolors[@]}"; do
+        if [[ $key == [0-9]* ]]; then key="statuscolors[$key]"; fi
+        case ${!key-} in
+            red) value=$RED ;; yellow) value=$YELLOW ;; green) value=$GREEN ;; dim) value=$DIM ;; *) value= ;;
+        esac
+        printf -v "$key" '%s' "$value"
+    done
+    os_full=$osline; os_painted=$osline
+    if [[ -n $OS_SUPPORT_TEXT ]]; then
+        os_full+="  $OS_SUPPORT_TEXT"; os_painted+="  $OS_SUPPORT_LEVEL$OS_SUPPORT_TEXT$RESET"
+    fi
+    return 0
+}
+
+if [[ $run_mode == --login || $run_mode == --cached ]]; then
+    if ! restore_snapshot; then
+        printf 'Linux MOTD: snapshot pending or unavailable\n'
+        exit 1
+    fi
+    printf -v current '%(%s)T' -1
+    age=$((current-now))
+    if (( age > 150 || age < 0 )); then
+        printf 'WARNING: Linux MOTD snapshot stale (age %ds)\n' "$age"
+    fi
+    render_layout "$cols"
+    exit $?
+fi
 
 os=$(awk -F= '$1=="PRETTY_NAME" {v=substr($0,index($0,"=")+1); gsub(/^"|"$/,"",v); print v; exit}' /etc/os-release 2>/dev/null)
 [[ -n $os ]] || os=Linux
@@ -294,7 +467,7 @@ for i in "${!M_TARGET[@]}"; do
             shown=1; continue
         fi
         age=$((now-C_OK)); (( age < 0 )) && age=0
-        if [[ $C_STATUS == error ]] || { [[ $C_STATUS == collecting ]] && (( now-C_ATTEMPT > 25 )); } || (( age > NETWORK_INTERVAL*2+30 )); then note=" ${YELLOW}[stale: $((age/60)) min]${RESET}"; else note=; fi
+        if [[ $C_STATUS == error ]] || { [[ $C_STATUS == collecting ]] && (( now-C_ATTEMPT > 25 )); } || (( age > NETWORK_INTERVAL*2+30 )); then note=" [stale: $((age/60)) min]"; else note=; fi
         total=$C_TOTAL; used=$C_USED; avail=$C_AVAIL; p=$C_PCT; inode=$C_INODE
     else
         if stats=$(fs_stats "$target"); then :
@@ -307,57 +480,15 @@ for i in "${!M_TARGET[@]}"; do
     if (( inode >= WARN_PERCENT )); then warns+=("$(clean "$target")|$inode|inode usage$([[ $mode == remote ]] && printf ' (cached)')"); fi
 done
 done
-# Fit the largest useful left label, including full ZRAM descriptions, while
-# reserving the actual right fields and the minimum resource-table spacing.
-right_need=0
-for field in "$kernel" "$clock" "$load"; do
-    (( ${#field} > right_need )) && right_need=${#field}
-done
-update_labels=()
-if (( SHOW_UPDATES )); then
-    # Bound the formatted dates and validated 12-digit update counts.
-    for field in 'Last update: 0000-00-00 00:00' 'Security: 000000000000'; do
-        (( ${#field} > right_need )) && right_need=${#field}
-    done
-    update_labels=('Last check: ~0000-00-00 00:00' 'Available: 000000000000')
-fi
-uw=4; tw=5; fw=4
-for i in "${!labels[@]}"; do
-    (( ${#useds[i]} > uw )) && uw=${#useds[i]}
-    (( ${#totals[i]} > tw )) && tw=${#totals[i]}
-    (( ${#frees[i]} > fw )) && fw=${#frees[i]}
-    (( ${#statuses[i]} > right_need )) && right_need=${#statuses[i]}
-done
-need=$((4+uw+tw+fw+3)); (( need > right_need )) && right_need=$need
-# Keep room for the minimum visible bar when explicitly enabled and feasible.
-if (( SHOW_BARS && cols >= 11+need+6 && need+6 > right_need )); then right_need=$((need+6)); fi
-layout_labels=()
-for i in "${!labels[@]}"; do
-    [[ -z ${details[i]} ]] || layout_labels+=("${labels[i]} ${details[i]}")
-done
-second_col=$(layout_column "$cols" "$right_need" Resources "$osline" "$uptime" "$cpu" "${labels[@]}" "${layout_labels[@]}" "${update_labels[@]}")
-printf '\n%s%s%s' "$BLUE" "$title" "$RESET"
-if (( SHOW_PROJECT_URL )); then if (( ${#title}+2+${#url} <= cols )); then printf '  %s%s%s' "$DIM" "$url" "$RESET"; else printf '\n%s%s%s' "$DIM" "$url" "$RESET"; fi; fi
-printf '\n\n'
-pair "$os_full" "$kernel" "$kernel" "$os_painted"; pair "$uptime" "$clock"; pair "$cpu" "$load"
-if (( SHOW_IP )); then
-    network=Network:\ ; sep=; found=0
-    if command -v ip >/dev/null 2>&1; then
-        while IFS= read -r item; do
-            [[ -n $item ]] || continue; found=1
-            item=$(clean "$item")
-            if (( ${#network}+${#sep}+${#item} > cols && ${#network} > 9 )); then printf '%s\n' "$network"; network="         $item"; else network+="$sep$item"; fi; sep=', '
-        done < <(ip -o addr show scope global 2>/dev/null | awk '$2 !~ /^(docker[0-9]*|veth.*|br-[0-9a-f]+|cni[0-9]*|virbr[0-9]*)$/ {print $2, $4}')
-        (( found )) || network+='No global addresses'
-    else network+='ip command unavailable'; fi
-    printf '%s\n' "$network"
+[[ $run_mode == --refresh ]] && clock=${clock/#Time:/Snapshot:}
+have_ip=0
+if (( SHOW_IP )) && command -v ip >/dev/null 2>&1; then
+    have_ip=1
+    addresses=$(ip -o addr show scope global 2>/dev/null | awk '$2 !~ /^(docker[0-9]*|veth.*|br-[0-9a-f]+|cni[0-9]*|virbr[0-9]*)$/ {print $2, $4}')
 fi
 lifecycle_today=$(date +%F)
-render_resources
-(( shown )) || printf '  No supported filesystems found.\n'
 reboot=Unknown; kept_back=N/A; newer_kernel=N/A; kernel_state=Unknown
 if (( SHOW_UPDATES )); then
-    section 'System updates'
     collected=0; available=Unknown; security=Unknown; checked=Unknown; updated=Unknown; check_source=Unknown
     cache_denied=0
     if raw=$(motd_capture cat -- "$CACHE_ROOT/updates.cache"); then
@@ -369,19 +500,10 @@ if (( SHOW_UPDATES )); then
     fmt_date() { if [[ $1 =~ ^[0-9]+$ && $1 != 0 ]]; then date -d "@$1" '+%Y-%m-%d %H:%M' 2>/dev/null || echo Unknown; else printf '%s' "$1"; fi; }
     count_color() { case $1 in 0) printf '%s' "$GREEN";; Unknown|N/A) printf '%s' "$DIM";; Denied) printf '%s' "$YELLOW";; *) printf '%s' "$2";; esac; }
     ac=$(count_color "$available" "$YELLOW"); sc=$(count_color "$security" "$RED")
-    left="Available: $available"; right="Security: $security"
-    if (( ${#left}+2 <= second_col && second_col+${#right} <= cols )); then
-        printf 'Available: %s%s%s%*sSecurity: %s%s%s\n' "$ac" "$available" "$RESET" "$((second_col-${#left}))" '' "$sc" "$security" "$RESET"
-    else printf 'Available: %s%s%s\nSecurity: %s%s%s\n' "$ac" "$available" "$RESET" "$sc" "$security" "$RESET"; fi
     check_display=$(fmt_date "$checked")
     if [[ $check_source == estimate && $checked =~ ^[1-9][0-9]{0,11}$ ]]; then check_display="~$check_display"; fi
-    pair "Last check: $check_display" "Last update: $(fmt_date "$updated")"
-    motd_wrap_line "$cols" "Auto update: $(motd_update_schedule)"
-    if (( cache_denied )); then printf '%s  Permission denied (update cache)%s\n' "$YELLOW" "$RESET"
-    elif [[ $collected =~ ^[0-9]+$ ]] && (( collected > 0 )); then
-        if (( now-collected > UPDATE_CHECK_INTERVAL*2+60 )); then printf '%s  Cached data stale%s\n' "$YELLOW" "$RESET"; fi
-    else printf '  Pending collection / no cached data\n'; fi
-    if [[ $checked =~ ^[0-9]+$ ]] && (( now-checked > 172800 )); then printf '%s  Last package check older than 2 days%s\n' "$YELLOW" "$RESET"; fi
+    last_update=$(fmt_date "$updated")
+    schedule=$(motd_update_schedule)
 fi
 alerts=()
 if (( SHOW_UPDATES )); then
@@ -420,7 +542,15 @@ if [[ -n ${support_end:-} ]]; then
     mapfile -t os_eol_alerts < <(os_lifecycle_warning "$(clean "$os")" "$support_end" "$lifecycle_today")
 fi
 mapfile -t eol_alerts < <(software_cache_read "$CACHE_ROOT/software.cache" "$now")
-if (( ${#warns[@]} || ${#alerts[@]} || ${#failed[@]} || ${#os_eol_alerts[@]} || ${#eol_alerts[@]} )); then
-    render_alerts
+
+if (( ${#failed[@]} )); then
+    mapfile -t failed < <(printf '%s\n' "${failed[@]}" | sort -f)
 fi
-printf '\n'
+if (( ${#eol_alerts[@]} )); then
+    mapfile -t eol_alerts < <(printf '%s\n' "${eol_alerts[@]}" | sort -f -t '|' -k2)
+fi
+if [[ $run_mode == --refresh ]]; then
+    save_snapshot
+else
+    render_layout "$cols"
+fi

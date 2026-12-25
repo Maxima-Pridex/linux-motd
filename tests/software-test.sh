@@ -31,7 +31,7 @@ os_support_label 2027-06-01 2027-05-01
 [[ $OS_SUPPORT_LEVEL == yellow ]]
 os_support_label 2027-06-01 2027-05-02
 [[ $OS_SUPPORT_LEVEL == red ]]
-[[ -z $(lifecycle_warning PHP 2027-06-01 "$today") ]]
+[[ $(lifecycle_warning PHP 2027-06-01 "$today") == yellow*159* ]]
 mkdir -p "$w/nc" "$w/bs/app" "$w/bx/bitrix/modules/main/install"
 touch "$w/nc/occ" "$w/bs/artisan"
 echo "\$OC_VersionString = '33.0.10';" > "$w/nc/version.php"
@@ -80,7 +80,8 @@ lifecycle_inventory() { echo login >> "$BASE/forbidden"; }
 java_alerts() { echo login >> "$BASE/forbidden"; }
 MOCK
 { date +%s; jenkins_checks; } > "$w/software.cache"
-NO_COLOR=1 COLUMNS=120 bash "$w/linux-motd.sh" > "$w/output"
+bash "$w/linux-motd.sh" --refresh
+NO_COLOR=1 COLUMNS=120 bash "$w/linux-motd.sh" --cached > "$w/output"
 [[ ! -e $w/forbidden ]]
 grep -Fq 'WARNING: / usage 82%' "$w/output"
 grep -Fq 'WARNING: Jenkins support for Ubuntu 22.04' "$w/output"

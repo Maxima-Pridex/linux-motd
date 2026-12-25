@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.1.0
+
+- Collect local metrics in a systemd timer and atomically cache data for all users.
+- Render at the actual terminal width without probing the system during SSH login.
+- Flag stale or missing snapshots and provide explicit cached and live diagnostics.
+- Align dated software and compatibility alerts at 180 and 30 days.
+- Simplify both READMEs and remove obsolete migration guidance.
+
 ## 2.0.2
 
 - Warn at 90% ZRAM usage and escalate at 95% only without another swap device.
