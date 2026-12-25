@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.1.1
+
+- Show the current server time and uptime when rendering cached data.
+- Report stale cache age and future timestamps in System alerts.
+
 ## 2.1.0
 
 - Collect local metrics in a systemd timer and atomically cache data for all users.

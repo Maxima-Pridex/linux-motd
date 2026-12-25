@@ -5,13 +5,13 @@
 Lightweight Linux resource summary for interactive SSH logins.
 No external APIs at login, extra packages, or permanently running collector process.
 
-**Version 2.1.0** · Ubuntu 22.04+, Debian 12+, CentOS Stream 9, Rocky Linux 9 and AlmaLinux 9 with Bash and systemd.
+**Version 2.1.1** · Ubuntu 22.04+, Debian 12+, CentOS Stream 9, Rocky Linux 9 and AlmaLinux 9 with Bash and systemd.
 
 ```text
-Linux MOTD v2.1.0  portal  https://github.com/Maxima-Pridex/linux-motd
+Linux MOTD v2.1.1  portal  https://github.com/Maxima-Pridex/linux-motd
 
 OS: CentOS Stream 9                       Kernel: 5.14.0
-Uptime: 12d 4h 15m                        Snapshot: 2026-12-12 13:15:00 MSK
+Uptime: 12d 4h 15m                        Time: 2026-12-12 13:15:00 MSK
 CPU: Intel Xeon (4C / 8T)                 Load: 0.24 / 0.31 / 0.28
 Network: eth0 10.0.10.50/24
 
@@ -132,7 +132,7 @@ Other third-party login menus are not modified.
 The profile hook runs once per interactive SSH login for users whose shell reads `/etc/profile.d`. SCP, SFTP and remote commands receive no summary. The installed script also reads the snapshot when launched manually. Use `--live` for local diagnostics. The network filesystem, software and package collectors keep their own caches in both modes.
 
 - The root service `linux-motd-snapshot.service` collects local metrics, addresses, service states and schedules. Its timer runs shortly after boot and 60 seconds after each completed collection. It atomically replaces `/run/linux-motd/summary.cache`. The data is readable by all local users.
-- The terminal chooses the layout, colors, bars and wrapping at display time. `Snapshot` shows collection time. Data older than 150 seconds is marked stale. Missing or invalid data triggers a short notice. Login never starts a collection.
+- The terminal chooses the layout, colors, bars and wrapping at display time. Time and uptime are read at display time. Cache age appears in System alerts only after 150 seconds. Missing or invalid data triggers a short notice. Login never starts a collection.
 - `linux-motd.timer` handles remote filesystem workers every 300 seconds by default. Software checks run about hourly. The package timer is independent.
 - On Ubuntu the installer suppresses duplicate Landscape, header, help, news and release-upgrade output. It preserves the original settings for removal. Package hooks follow the update settings.
 

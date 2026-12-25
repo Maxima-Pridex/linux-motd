@@ -198,7 +198,25 @@ render_alerts() {
     return 0
 }
 
+# These two values should match the instant of display, even on a stale cache.
+display_time() {
+    local up offset
+    clock=
+    if (( SHOW_SYSTEM_TIME )); then
+        printf -v clock 'Time: %(%Y-%m-%d %H:%M:%S %Z)T' "$current"
+        printf -v offset '%(%z)T' "$current"
+        [[ $offset =~ ^[+-][0-9]{4}$ ]] && clock+=" (${offset:0:3}:${offset:3})"
+    fi
+    if read -r up _ 2>/dev/null < /proc/uptime && [[ ${up%%.*} =~ ^[0-9]+$ ]]; then
+        up=${up%%.*}
+        uptime="Uptime: $((up/86400))d $((up%86400/3600))h $((up%3600/60))m"
+    fi
+}
+
 render_layout() {
+    local current
+    printf -v current '%(%s)T' -1
+    display_time
     local cols=$1
     # Fit the largest useful left label, including full ZRAM descriptions, while
     # reserving the actual right fields and the minimum resource-table spacing.
@@ -347,8 +365,10 @@ if [[ $run_mode == --login || $run_mode == --cached ]]; then
     fi
     printf -v current '%(%s)T' -1
     age=$((current-now))
-    if (( age > 150 || age < 0 )); then
-        printf 'WARNING: Linux MOTD snapshot stale (age %ds)\n' "$age"
+    if (( age > 150 )); then
+        alerts+=("System information cache is $((age/60)) min $((age%60)) sec old")
+    elif (( age < 0 )); then
+        alerts+=("System information cache timestamp is in the future")
     fi
     render_layout "$cols"
     exit $?
@@ -356,7 +376,6 @@ fi
 
 os=$(awk -F= '$1=="PRETTY_NAME" {v=substr($0,index($0,"=")+1); gsub(/^"|"$/,"",v); print v; exit}' /etc/os-release 2>/dev/null)
 [[ -n $os ]] || os=Linux
-read -r up _ < /proc/uptime; up=${up%%.*}; days=$((up/86400)); hours=$((up%86400/3600)); minutes=$((up%3600/60))
 read -r l1 l5 l15 _ < /proc/loadavg
 cores=$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo '?')
 model=$(awk -F: '/^model name[[:space:]]*:/ {m=$2; exit} /^Hardware[[:space:]]*:/ {h=$2} END {v=(m?m:h); sub(/^[[:space:]]+/,"",v); print v}' /proc/cpuinfo 2>/dev/null)
@@ -364,13 +383,12 @@ if [[ -z $model ]]; then model=$(uname -m); fi
 version=$(cat "$BASE/VERSION" 2>/dev/null || echo unknown)
 title="Linux MOTD v$(clean "$version")  $(clean "$(hostname)")"
 url=https://github.com/Maxima-Pridex/linux-motd
-clock=; if (( SHOW_SYSTEM_TIME )); then clock="Time: $(date '+%Y-%m-%d %H:%M:%S %Z (%:z)')"; fi
 cpu_topology "$cores"
 if (( SHOW_CPU_MODEL )); then
     prefix=; (( CPU_SOCKETS > 1 )) && prefix="${CPU_SOCKETS}x "
     cpu="CPU: $prefix$(clean "$model") ($CPU_TOPOLOGY)"
 else cpu="CPU: $CPU_TOPOLOGY"; fi
-osline="OS: $(clean "$os")"; kernel="Kernel: $(uname -r)"; uptime="Uptime: ${days}d ${hours}h ${minutes}m"; load="Load: $l1 / $l5 / $l15"
+osline="OS: $(clean "$os")"; kernel="Kernel: $(uname -r)"; uptime="Uptime: Unknown"; clock=; load="Load: $l1 / $l5 / $l15"
 os_full=$osline; os_painted=$osline
 if support_end=$(os_support_date /etc/os-release /usr/share/distro-info "$BASE/data/lifecycle.ini") &&
     os_support_label "$support_end" "$(date +%F)"; then
@@ -480,7 +498,6 @@ for i in "${!M_TARGET[@]}"; do
     if (( inode >= WARN_PERCENT )); then warns+=("$(clean "$target")|$inode|inode usage$([[ $mode == remote ]] && printf ' (cached)')"); fi
 done
 done
-[[ $run_mode == --refresh ]] && clock=${clock/#Time:/Snapshot:}
 have_ip=0
 if (( SHOW_IP )) && command -v ip >/dev/null 2>&1; then
     have_ip=1

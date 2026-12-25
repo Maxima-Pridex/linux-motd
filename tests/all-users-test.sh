@@ -76,10 +76,12 @@ cache=$work/run/summary.cache
 [[ $(stat -c %a "$cache") == 644 ]]
 for columns in 40 60 80 93 100 120 157 160 200; do
     frame=$(COLUMNS=$columns reader)
-    [[ $frame == *'Snapshot:'* && $frame == *'System updates'* && $frame != *$'\033'* ]]
+    [[ $frame == *'Time:'* && $frame != *'Snapshot:'* && $frame == *'Uptime:'* && $frame == *'System updates'* && $frame != *$'\033'* ]]
 done
 printf '1000000000' | dd of="$cache" bs=1 seek=6 conv=notrunc status=none
-[[ $(reader) == *'snapshot stale'* ]]
+[[ $(reader) == *'System alerts'*'WARNING: System information cache is '* ]]
+echo 'SHOW_SYSTEM_TIME=0' >> "$work/config.conf"
+[[ $(reader) != *'Time:'* ]]
 printf 'broken' > "$cache"
 if reader > "$work/result"; then exit 1; fi
 grep -q 'unavailable' "$work/result"
