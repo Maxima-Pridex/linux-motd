@@ -5,13 +5,13 @@
 Lightweight Linux resource summary for interactive SSH logins.
 No external APIs at login, extra packages, or permanently running collector process.
 
-**Version 2.0.1 — interactive SSH summary for all users, ZRAM, update schedules and OS/software EOL alerts.** Targets Ubuntu 22.04+, CentOS Stream 9,
+**Version 2.0.2 — interactive SSH summary for all users, ZRAM, update schedules and OS/software EOL alerts.** Targets Ubuntu 22.04+, CentOS Stream 9,
 Debian 12+, Rocky Linux 9 and AlmaLinux 9 with Bash and systemd. Tested in a
 Debian container and with simulated mounts/installer; live SSH/systemd and
 network filesystem failure tests on target servers are still required.
 
 ```text
-Linux MOTD v2.0.1  portal  https://github.com/Maxima-Pridex/linux-motd
+Linux MOTD v2.0.2  portal  https://github.com/Maxima-Pridex/linux-motd
 
 OS: CentOS Stream 9                       Kernel: 5.14.0
 Uptime: 12d 4h 15m                        Time: 2026-12-12 13:15:00 MSK
@@ -299,6 +299,13 @@ No APT holds are changed by linux-motd.
 Active ZRAM swap is separated from other swap using `/proc/swaps`; physical
 RAM allocated to ZRAM and compression details are read from sysfs when available.
 ZRAM physical usage is already part of RAM usage, not additional RAM.
+
+ZRAM has fixed thresholds. At 90% it turns yellow (WARNING). At 95% it turns
+red (CRITICAL) only if no other swap is active. When both tiers are active,
+combined swap usage of at least 90% with less than 10% RAM available triggers
+a separate CRITICAL alert for Total swap. RAM and other swap retain their
+configured thresholds. With SHOW_ZRAM=0 the combined Swap row uses the standard thresholds.
+
 
 New settings: `SHOW_SYSTEM_TIME`, `SHOW_UPDATES`, `SHOW_FAILED_SERVICES`,
 `SHOW_REBOOT_REQUIRED`, `SHOW_PROJECT_URL`, `SHOW_ZRAM` (all default 1), and

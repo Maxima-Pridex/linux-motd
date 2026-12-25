@@ -75,3 +75,4 @@ bash tests/installer-yes-test.sh
 bash tests/all-users-test.sh
 bash tests/software-test.sh
 bash tests/data-test.sh
+bash tests/zram-test.sh

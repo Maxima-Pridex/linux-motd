@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.0.2
+
+- Warn at 90% ZRAM usage and escalate at 95% only without another swap device.
+- Report critical combined swap usage at 90% when less than 10% RAM is available on mixed setups.
+- Use the same severity for resource colors and alerts.
+
 ## 2.0.1
 
 - Show OS support alerts only in the final 30 days and after expiry. Keep the 180-day OS label color threshold and application compatibility warnings.

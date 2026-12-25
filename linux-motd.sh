@@ -46,7 +46,31 @@ usage_line() {
     labels+=("$(clean "$1")"); uses+=("$5"); useds+=("$(human "$2")"); totals+=("$(human "$3")"); frees+=("$(human "$4")"); notes+=("${6:-}"); details+=("${7:-}"); statuses+=(""); statuscolors+=("")
 }
 status_row() { labels+=("$(clean "$1")"); uses+=(""); useds+=(""); totals+=(""); frees+=(""); notes+=(""); details+=(""); statuses+=("$2"); statuscolors+=("$3"); }
-usage_color() { color=$GREEN; if (( $1 >= CRIT_PERCENT )); then color=$RED; elif (( $1 >= WARN_PERCENT )); then color=$YELLOW; fi; }
+# ZRAM is the preferred swap tier, so filling it alone is not critical.
+resource_level() {
+    local label=$1 pct=$2
+    level=normal
+    if [[ $label == ZRAM ]]; then
+        if (( pct >= 95 && zt == st )); then
+            level=critical
+        elif (( pct >= 90 )); then
+            level=warning
+        fi
+    elif [[ $label == 'Total swap' ]] || (( pct >= CRIT_PERCENT )); then
+        level=critical
+    elif (( pct >= WARN_PERCENT )); then
+        level=warning
+    fi
+}
+usage_color() {
+    local level
+    resource_level "$1" "$2"
+    case $level in
+        critical) color=$RED ;;
+        warning) color=$YELLOW ;;
+        *) color=$GREEN ;;
+    esac
+}
 print_path() {
     local line=$1
     while (( cols > 2 && ${#line}>cols )); do
@@ -95,7 +119,7 @@ render_resources() {
             render_binds "$i"
             continue
         fi
-        usage_color "$pct"; used=${useds[i]}; total=${totals[i]}; free=${frees[i]}
+        usage_color "$label" "$pct"; used=${useds[i]}; total=${totals[i]}; free=${frees[i]}
         if (( bw )); then
             filled=$(( (pct*bw+50)/100 )); (( filled > bw )) && filled=$bw
             for ((j=0;j<filled;j++)); do bar+=$FULL; done
@@ -121,8 +145,6 @@ render_resources() {
         render_binds "$i"
     done
 }
-warning() { local label=$1 pct=$2 what=$3; if (( pct >= CRIT_PERCENT )); then printf '%sCRITICAL: %s %s %s%%%s\n' "$RED" "$(clean "$label")" "$what" "$pct" "$RESET"; elif (( pct >= WARN_PERCENT )); then printf '%sWARNING: %s %s %s%%%s\n' "$YELLOW" "$(clean "$label")" "$what" "$pct" "$RESET"; fi; }
-
 render_alerts() {
     local severity entry label p what level message alert unit color prefix
     section 'System alerts'
@@ -136,12 +158,13 @@ render_alerts() {
         fi
         for entry in "${warns[@]}"; do
             IFS='|' read -r label p what <<< "$entry"
-            if (( p >= CRIT_PERCENT )); then
-                [[ $severity == red ]] || continue
-            else
-                [[ $severity == yellow ]] || continue
-            fi
-            warning "$label" "$p" "$what"
+            resource_level "$label" "$p"
+            case $severity:$level in
+                red:critical) color=$RED; prefix=CRITICAL ;;
+                yellow:warning) color=$YELLOW; prefix=WARNING ;;
+                *) continue ;;
+            esac
+            printf '%s%s: %s %s %s%%%s\n' "$color" "$prefix" "$(clean "$label")" "$what" "$p" "$RESET"
         done
         if [[ $severity == yellow ]]; then
             for alert in "${alerts[@]}"; do
@@ -225,7 +248,12 @@ if (( zt > 0 )); then
     fi
     detail=; for part in "${detail_parts[@]}"; do detail+="${detail:+, }$part"; done
     [[ -z $detail ]] || detail="($detail)"
-    usage_line ZRAM "$((zu*1024))" "$((zt*1024))" "$(((zt-zu)*1024))" "$p" '' "$detail"; (( p >= WARN_PERCENT )) && warns+=("ZRAM|$p|usage")
+    usage_line ZRAM "$((zu*1024))" "$((zt*1024))" "$(((zt-zu)*1024))" "$p" '' "$detail"
+    (( p >= 90 )) && warns+=("ZRAM|$p|usage")
+    # Keep combined pressure visible even if neither tier alone is critical.
+    if (( st > zt && mt > 0 && ma*10 < mt && sf*10 <= st )); then
+        warns+=("Total swap|$(((st-sf)*100/st))|usage")
+    fi
 fi
 if (( swap_denied )); then status_row Swap 'Permission denied' "$YELLOW"
 elif (( st-zt > 0 )); then
