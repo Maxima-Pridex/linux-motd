@@ -68,6 +68,7 @@ os_support_date() {
     value=$(os_release_value "$release" SUPPORT_END)
     if os_support_valid_date "$value"; then printf '%s\n' "$value"; return 0; fi
     [[ $id =~ ^[a-zA-Z0-9._-]+$ && $version =~ ^[a-zA-Z0-9._+-]+$ && -f $ini && -r $ini ]] || return 1
+    if [[ $id == almalinux && $version =~ ^[0-9]+[.][0-9]+$ ]]; then version=${version%%.*}; fi
     value=$(awk -v id="$id" -v version="$version" '
         function trim(v){sub(/^[[:space:]]+/,"",v);sub(/[[:space:]]+$/,"",v);return v}
         {line=trim($0)}
@@ -130,7 +131,7 @@ lifecycle_branches() {
 lifecycle_date() {
     local ini=$1 product=$2 branch=$3 value
     [[ -f $ini && -r $ini ]] || return 1
-    value=$(awk -v section="software:$product" -v branch="$branch" '
+    value=$(awk -v section="${4:-software}:$product" -v branch="$branch" '
         function trim(v){sub(/^[[:space:]]+/,"",v);sub(/[[:space:]]+$/,"",v);return v}
         {line=trim($0)}
         line=="" || line ~ /^[#;]/ {next}
@@ -139,6 +140,18 @@ lifecycle_date() {
         END {if(value!="") print value}' "$ini" 2>/dev/null) || return 1
     os_support_valid_date "$value" || return 1
     printf '%s\n' "$value"
+}
+
+# Estimates are planning hints only. Never use them for severity.
+software_eol_alert() {
+    local ini=$1 product=$2 branch=$3 title=$4 today=$5 end hint
+    if end=$(lifecycle_date "$ini" "$product" "$branch"); then
+        lifecycle_warning "$title" "$end" "$today"
+    elif hint=$(lifecycle_date "$ini" "$product" "$branch" estimate); then
+        printf 'yellow|%s: EOL unknown (estimate: %s)\n' "$title" "${hint%-*}"
+    else
+        printf 'yellow|%s: EOL unknown\n' "$title"
+    fi
 }
 
 # The date is inclusive; the next calendar day is the first expired day.
@@ -171,8 +184,7 @@ lifecycle_alerts() {
     else return 0; fi
     while IFS=$'\t' read -r product branch; do
         [[ -n $product && -n $branch ]] || continue
-        end=$(lifecycle_date "$ini" "$product" "$branch") || continue
-        lifecycle_warning "$product $branch upstream support" "$end" "$today"
+        software_eol_alert "$ini" "$product" "$branch" "$product $branch upstream support" "$today"
     done < <(printf '%s\n' "$inventory" | lifecycle_branches)
 }
 
@@ -738,8 +750,7 @@ java_alerts() {
         esac
         [[ ! ${warned[$label/$major]+set} ]] || continue
         warned[$label/$major]=1
-        end=$(lifecycle_date "$ini" "$label" "$major") || continue
-        lifecycle_warning "$alert" "$end" "$today"
+        software_eol_alert "$ini" "$label" "$major" "$alert" "$today"
     done
     return 0
 }

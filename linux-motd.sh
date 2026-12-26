@@ -557,6 +557,8 @@ fi
 os_eol_alerts=(); eol_alerts=()
 if [[ -n ${support_end:-} ]]; then
     mapfile -t os_eol_alerts < <(os_lifecycle_warning "$(clean "$os")" "$support_end" "$lifecycle_today")
+else
+    os_eol_alerts=("yellow|$(clean "$os") support: EOL unknown")
 fi
 mapfile -t eol_alerts < <(software_cache_read "$CACHE_ROOT/software.cache" "$now")
 

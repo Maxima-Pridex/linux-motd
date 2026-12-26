@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.2.0
+
+- Warn about missing or invalid OS and software EOL dates.
+- Add AlmaLinux major version fallback and separate Percona planning estimates.
+
 ## 2.1.1
 
 - Show the current server time and uptime when rendering cached data.

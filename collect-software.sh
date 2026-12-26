@@ -79,9 +79,7 @@ duplicati_checks() {
     fi
     if [[ $path =~ /shared/Microsoft.NETCore.App/([0-9]+\.[0-9]+)\.[0-9]+/libcoreclr.so$ ]]; then
         runtime=${BASH_REMATCH[1]}
-        if end=$(lifecycle_date "$INI" DotNet "$runtime"); then
-            lifecycle_warning "Duplicati system .NET $runtime support" "$end" "$today" 180
-        fi
+        software_eol_alert "$INI" DotNet "$runtime" "Duplicati system .NET $runtime support" "$today"
     elif [[ $path == */libcoreclr.so && -f ${path%/*}/Duplicati.Server.deps.json ]]; then
         runtime=$(awk -F'Microsoft.NETCore.App.Runtime.[^/]+/' 'NF>1 {split($2,a,"."); print a[1]"."a[2];exit}' "${path%/*}/Duplicati.Server.deps.json")
     else return 0; fi
