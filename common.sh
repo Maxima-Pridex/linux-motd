@@ -138,17 +138,26 @@ lifecycle_date() {
         line ~ /^\[.*\]$/ {current=trim(substr(line,2,length(line)-2));next}
         current==section && index(line,"=") {pos=index(line,"=");if(("v" trim(substr(line,1,pos-1)))==("v" branch)){v=substr(line,pos+1);sub(/[[:space:]]+[#;].*$/,"",v);value=trim(v)}}
         END {if(value!="") print value}' "$ini" 2>/dev/null) || return 1
-    os_support_valid_date "$value" || return 1
+    [[ -n $value ]] || return 1
+    os_support_valid_date "$value" || return 2
     printf '%s\n' "$value"
 }
 
-# Estimates are planning hints only. Never use them for severity.
+# Estimates can warn, but cannot establish expiry.
 software_eol_alert() {
     local ini=$1 product=$2 branch=$3 title=$4 today=$5 end hint
     if end=$(lifecycle_date "$ini" "$product" "$branch"); then
         lifecycle_warning "$title" "$end" "$today"
+    elif [[ $? == 2 ]]; then
+        printf 'yellow|%s: EOL unknown (invalid date)\n' "$title"
     elif hint=$(lifecycle_date "$ini" "$product" "$branch" estimate); then
+        local cutoff
+        cutoff=$(date -u -d "$today +180 days" +%F) || return 1
+        [[ $hint > $cutoff ]] && return 0
         printf 'yellow|%s: EOL unknown (estimate: %s)\n' "$title" "${hint%-*}"
+    elif hint=$(lifecycle_date "$ini" "$product" "$branch" review); then
+        [[ $today < $hint ]] && return 0
+        printf 'yellow|%s: EOL unknown (review due)\n' "$title"
     else
         printf 'yellow|%s: EOL unknown\n' "$title"
     fi

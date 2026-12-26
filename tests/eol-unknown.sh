@@ -15,12 +15,22 @@ alerts() { lifecycle_alerts "$ini" 2026-12-26 '' '' "$1"; }
 [[ -z $(alerts $'php\t8.5.0') ]]
 [[ $(alerts $'php\t8.2.1') == red* ]]
 [[ $(alerts $'php\t8.9.0\nphp-cli\t8.9.0') == 'yellow|PHP 8.9 upstream support: EOL unknown' ]]
-[[ $(alerts $'percona-server-server\t8.4.11') == yellow*2029-04* ]]
-[[ $(alerts $'percona-server-server\t9.7.1') == yellow*2031-04* ]]
+[[ -z $(alerts $'percona-server-server\t8.4.11') ]]
+[[ -z $(alerts $'percona-server-server\t9.7.1') ]]
 [[ $(alerts $'percona-server-server\t8.0.46') == red* ]]
 sed '/^\[software:Percona Server\]/a 8.4=2026-12-29' "$ini" >"$tmp/test"
 ini=$tmp/test
 [[ $(alerts $'percona-server-server\t8.4.11') == red* ]]
 sed -i 's/2026-12-29/2026-02-31/' "$ini"
 [[ $(alerts $'percona-server-server\t8.4.11') == yellow*unknown* ]]
+ini=data/lifecycle.ini
+check_date() { lifecycle_alerts "$ini" "$1" '' '' "$2"; }
+ps=$'percona-server-server\t8.4.11'
+redis=$'redis-server\t8.12.0'
+[[ -z $(check_date 2028-10-31 "$ps") ]]
+[[ $(check_date 2028-11-01 "$ps") == yellow*2029-04* ]]
+[[ $(check_date 2030-01-01 "$ps") == yellow* ]]
+[[ -z $(alerts "$redis") ]]
+[[ $(check_date 2027-03-01 "$redis") == yellow*review* ]]
+[[ $(alerts $'redis-server\t8.99.0') == yellow*unknown* ]]
 echo PASS

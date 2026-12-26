@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.2.1
+
+- Suppress distant EOL estimates and schedule a Redis 8.12 lifecycle review.
+- Keep unknown branches visible and reserve CRITICAL for confirmed dates.
+
 ## 2.2.0
 
 - Warn about missing or invalid OS and software EOL dates.

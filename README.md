@@ -5,10 +5,10 @@
 Lightweight Linux resource summary for interactive SSH logins.
 No external APIs at login, extra packages, or permanently running collector process.
 
-**Version 2.2.0** · Ubuntu 22.04+, Debian 12+, CentOS Stream 9, Rocky Linux 9 and AlmaLinux 9 with Bash and systemd.
+**Version 2.2.1** · Ubuntu 22.04+, Debian 12+, CentOS Stream 9, Rocky Linux 9 and AlmaLinux 9 with Bash and systemd.
 
 ```text
-Linux MOTD v2.2.0  portal  https://github.com/Maxima-Pridex/linux-motd
+Linux MOTD v2.2.1  portal  https://github.com/Maxima-Pridex/linux-motd
 
 OS: CentOS Stream 9                       Kernel: 5.14.0
 Uptime: 12d 4h 15m                        Time: 2026-12-12 13:15:00 MSK
@@ -163,7 +163,7 @@ The OS name is followed by `EOL: YYYY-MM-DD` (End of Life), indicating the stand
 
 ### Lifecycle alerts
 
-All dated software and compatibility checks use WARNING for 31–180 days remaining and CRITICAL for 30 days or less, including expired dates. Listening addresses do not affect severity. OS alerts start at 30 days and become critical after the last supported day. Checks cover DEB/RPM packages for PHP, MySQL, Percona Server, MariaDB, PostgreSQL, Firebird, Redis and Node.js. Java release files under /usr/lib/jvm and beside the resolved /usr/bin/java provide Red Hat full support dates without ELS and Temurin month-end estimates. Missing or invalid EOL dates for the OS and recognized software branches trigger WARNING. AlmaLinux uses the major version for fallback. Percona estimates based on MySQL are advisory only and never trigger CRITICAL. Distribution backports, subscriptions and containers are outside scope.
+All dated software and compatibility checks use WARNING for 31–180 days remaining and CRITICAL for 30 days or less, including expired dates. Listening addresses do not affect severity. OS alerts start at 30 days and become critical after the last supported day. Checks cover DEB/RPM packages for PHP, MySQL, Percona Server, MariaDB, PostgreSQL, Firebird, Redis and Node.js. Java release files under /usr/lib/jvm and beside the resolved /usr/bin/java provide Red Hat full support dates without ELS and Temurin month-end estimates. Missing or invalid EOL dates for the OS and recognized software branches trigger WARNING. AlmaLinux uses the major version for fallback. Percona estimates warn only within 180 days or afterward. Redis 8.12 has a review date of 2027-03-01 while EOL is pending. Neither type triggers CRITICAL. Distribution backports, subscriptions and containers are outside scope.
 
 ### Package information and ZRAM
 
