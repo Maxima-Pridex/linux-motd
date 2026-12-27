@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.3.0
+
+- Reclassify the service-aware EOL checks introduced in 2.2.3 as a minor release. No functional changes.
+
 ## 2.2.3
 
 - Check server packages against systemd and running processes in the background.

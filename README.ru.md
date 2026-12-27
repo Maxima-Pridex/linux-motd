@@ -3,7 +3,7 @@
 [English documentation](README.md)
 
 Компактная системная сводка для интерактивных SSH-подключений.
-Версия 2.2.3 рассчитана на Ubuntu 22.04+, Debian 12+, CentOS Stream 9, Rocky Linux 9 и AlmaLinux 9 с Bash и systemd.
+Версия 2.3.0 рассчитана на Ubuntu 22.04+, Debian 12+, CentOS Stream 9, Rocky Linux 9 и AlmaLinux 9 с Bash и systemd.
 
 ## Установка и обновление
 
