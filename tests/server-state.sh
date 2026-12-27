@@ -20,7 +20,7 @@ timeout() {
 }
 pg=$'postgresql-server\t13.8'
 check() { installed_alerts "$INI" 2026-12-27 "$1"; }
-[[ $(check "$pg") == 'dim|PostgreSQL 13 (disabled)' ]]
+[[ $(check "$pg") == 'dim|DISABLED: PostgreSQL 13 upstream support ended 2025-11-13 (409 days ago)' ]]
 [[ -z $(check $'postgresql\t13.8\npostgresql-client-13\t13.8\nlibpq\t13.8\nmysql-client\t8.0\nredis-tools\t6.2\nphp-pgsql\t8.2\nlibmemcached\t1.6') ]]
 [[ $(check $'php-cli\t8.2') == red* ]]
 units='postgresql.service loaded active running'
@@ -38,10 +38,10 @@ procs='11 1 postgres'
 procs='22 1 postgres'
 files=$'postgresql-13.service disabled enabled\npostgresql@16-main.service disabled enabled'
 units=$'postgresql.service loaded active exited\npostgresql@16-main.service loaded active running'
-[[ $(check $'postgresql13-server\t13.8\npostgresql-16\t16.1') == 'dim|PostgreSQL 13 (disabled)' ]]
+[[ $(check $'postgresql13-server\t13.8\npostgresql-16\t16.1') == 'dim|DISABLED: PostgreSQL 13 upstream support ended 2025-11-13 (409 days ago)' ]]
 files='postgresql@13-main.service disabled enabled'
 units='postgresql.service loaded active exited'
-[[ $(check "$pg") == 'dim|PostgreSQL 13 (disabled)' ]]
+[[ $(check "$pg") == 'dim|DISABLED: PostgreSQL 13 upstream support ended 2025-11-13 (409 days ago)' ]]
 files='other.service disabled disabled'
 procs='1 0 systemd'
 [[ $(check "$pg") == red* ]]
@@ -56,6 +56,30 @@ done
 files='redis-server.service disabled enabled'
 procs='10 1 redis-server'
 [[ $(check $'redis\t1.2') == yellow* ]]
-printf '1700000000\ndim|PostgreSQL 13 (disabled)\n' > "$tmp/cache"
-[[ $(software_cache_read "$tmp/cache" 1700000001) == 'dim|PostgreSQL 13 (disabled)' ]]
+printf '1700000000\ndim|DISABLED: PostgreSQL 13 upstream support ended 2025-11-13 (409 days ago)\n' > "$tmp/cache"
+[[ $(software_cache_read "$tmp/cache" 1700000001) == 'dim|DISABLED: PostgreSQL 13 upstream support ended 2025-11-13 (409 days ago)' ]]
+files='postgresql.service masked enabled'
+units='postgresql.service masked inactive dead'
+procs='1 0 systemd'
+[[ $(check "$pg") == 'dim|MASKED: PostgreSQL 13 upstream support ended 2025-11-13 (409 days ago)' ]]
+[[ $(check $'postgresql-server\t15.1') == 'dim|MASKED: PostgreSQL 15 upstream support ends 2027-11-11 (319 days left)' ]]
+for day in 12 13 14; do
+    case $day in
+        12) expected='ends 2025-11-13 (1 day left)' ;;
+        13) expected='ends today (2025-11-13)' ;;
+        14) expected='ended 2025-11-13 (1 day ago)' ;;
+    esac
+    [[ $(installed_alerts "$INI" "2025-11-$day" "$pg") == "dim|MASKED: PostgreSQL 13 upstream support $expected" ]]
+done
+procs='11 1 postgres'
+[[ $(check "$pg") == red* ]]
+procs='1 0 systemd'
+units='postgresql.service masked active running'
+[[ $(check "$pg") == red* ]]
+units='postgresql.service masked failed failed'
+out=$(check "$pg")
+[[ $out == *'service failed'* && $out == *'red|'* && $out != *'dim|'* ]]
+units='other.service loaded active running'
+files='memcached.service masked-runtime enabled'
+[[ $(check $'memcached\t1.6') == 'dim|MASKED: Memcached 1.6 upstream support: EOL unknown' ]]
 echo 'Server state tests passed'

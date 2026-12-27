@@ -187,11 +187,12 @@ lifecycle_warning() {
     days=$(((b-a)/86400))
     (( days == 1 || days == -1 )) && unit=day
     (( days <= critical )) && color=red
+    if [[ ${6:-} == dim ]]; then color=dim; fi
     if (( days < 0 )); then
-        printf 'red|%s ended %s (%d %s ago)\n' "$label" "$end" "$((-days))" "$unit"
+        printf '%s|%s ended %s (%d %s ago)\n' "$color" "$label" "$end" "$((-days))" "$unit"
     elif (( days == 0 )); then
         printf '%s|%s ends today (%s)\n' "$color" "$label" "$end"
-    elif (( days <= horizon )); then
+    elif [[ $color == dim ]] || (( days <= horizon )); then
         printf '%s|%s ends %s (%d %s left)\n' "$color" "$label" "$end" "$days" "$unit"
     fi
     return 0

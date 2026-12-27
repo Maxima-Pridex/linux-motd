@@ -227,7 +227,8 @@ server_state() {
             delete names[$1]; next
         }
         names[$1]=1; state[$1]=$3
-        if ($2!="loaded" && $3!="failed") state[$1]="unknown"
+        if ($2=="masked" && $3=="inactive") file[$1]="masked"
+        else if ($2!="loaded" && $3!="failed" && $3!="active") state[$1]="unknown"
     }
     mode==3 {
         if (product=="PostgreSQL" && ($1=="pg:any" || $1=="pg:" branch)) running=1
@@ -246,12 +247,14 @@ server_state() {
                 if (n ~ /@/) instance=1
             }
             else if (file[n]=="disabled") disabled=1
+            else if (file[n]~/^masked(-runtime)?$/) masked=1
             else unknown=1
         }
         if (failed) print "failed"
         else if (running && !instance) print "running"
         else if (enabled) print "stopped"
         else if (disabled && !unknown) print "disabled"
+        else if (masked && !unknown) print "masked"
         else print "unknown"
     }' <<< "#files
 $unit_files
@@ -262,7 +265,7 @@ $daemons"
 }
 
 installed_alerts() {
-    local ini=$1 today=$2 inventory=$3 branches product branch state
+    local ini=$1 today=$2 inventory=$3 branches product branch state title end
     local unit_files= unit_states= daemons= ready=0 multi_pg=0
     branches=$(lifecycle_branches <<< "$inventory")
     if grep -qE '^(PostgreSQL|MySQL|MariaDB|Percona Server|Redis|Firebird|Memcached)[[:space:]]' <<< "$branches"; then
@@ -277,7 +280,14 @@ installed_alerts() {
                 if (( ready )); then state=$(server_state "$product" "$branch") || state=unknown; fi ;;
         esac
         case $state in
-            disabled) echo "dim|$product $branch (disabled)"; continue ;;
+            disabled|masked)
+                title="${state^^}: $product $branch upstream support"
+                if end=$(lifecycle_date "$ini" "$product" "$branch"); then
+                    lifecycle_warning "$title" "$end" "$today" 180 30 dim
+                else
+                    echo "dim|$title: EOL unknown"
+                fi
+                continue ;;
             stopped) echo "yellow|$product $branch service is enabled but not running" ;;
             failed) echo "yellow|$product $branch service failed" ;;
         esac

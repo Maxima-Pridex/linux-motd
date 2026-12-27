@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.3.1
+
+- Show inactive DISABLED and MASKED servers in gray with support dates and day counts regardless of the alert window.
+- Keep normal lifecycle alerts for running servers and failed units.
+
 ## 2.3.0
 
 - Reclassify the service-aware EOL checks introduced in 2.2.3 as a minor release. No functional changes.

@@ -5,10 +5,10 @@
 Lightweight Linux resource summary for interactive SSH logins.
 No external APIs at login, extra packages, or permanently running collector process.
 
-**Version 2.3.0** · Ubuntu 22.04+, Debian 12+, CentOS Stream 9, Rocky Linux 9 and AlmaLinux 9 with Bash and systemd.
+**Version 2.3.1** · Ubuntu 22.04+, Debian 12+, CentOS Stream 9, Rocky Linux 9 and AlmaLinux 9 with Bash and systemd.
 
 ```text
-Linux MOTD v2.3.0  portal  https://github.com/Maxima-Pridex/linux-motd
+Linux MOTD v2.3.1  portal  https://github.com/Maxima-Pridex/linux-motd
 
 OS: CentOS Stream 9                       Kernel: 5.14.0
 Uptime: 12d 4h 15m                        Time: 2026-12-12 13:15:00 MSK
@@ -276,4 +276,4 @@ sudo systemctl start linux-motd-snapshot.service
 
 ### Server state and support dates
 
-The background collector reads systemd unit files, loaded services and process names once per software check. PostgreSQL, MySQL, MariaDB, Percona Server, Firebird, Redis and Memcached use this snapshot. A stopped, explicitly disabled server appears in gray as `(disabled)` without a lifecycle alert. Enabled but stopped services and failures generate warnings and keep lifecycle checks. Running servers and uncertain states retain normal checks. The service status can lag by one collection interval. PostgreSQL versioned units and executable paths help distinguish branches. Custom names and ambiguous instances may retain EOL checks. PHP, Java and Node.js do not require a service. Memcached has no bundled EOL dates and follows the unknown-date rule.
+The background collector reads systemd unit files, loaded services and process names once per software check. PostgreSQL, MySQL, MariaDB, Percona Server, Firebird, Redis and Memcached use this snapshot. Gray entries show the EOL date and day count even outside the warning window, or EOL unknown if no confirmed date exists. DISABLED means automatic startup is disabled but manual or dependency activation is possible. MASKED means systemd blocks activation, including manual starts. Both labels require an inactive server. Enabled but stopped services and failures generate warnings and keep lifecycle checks. Running servers and uncertain states retain normal checks. The service status can lag by one collection interval. PostgreSQL versioned units and executable paths help distinguish branches. Custom names and ambiguous instances may retain EOL checks. PHP, Java and Node.js do not require a service. Memcached has no bundled EOL dates and follows the unknown-date rule.
