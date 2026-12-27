@@ -24,9 +24,9 @@ BASE=${BASH_SOURCE[0]%/*}
 [[ $BASE != "${BASH_SOURCE[0]}" ]] || BASE=.
 source "$BASE/common.sh" || exit 1
 load_config "$BASE/config.conf"
-GREEN= YELLOW= RED= DIM= RESET= BLUE=
+GRAY= GREEN= YELLOW= RED= DIM= RESET= BLUE=
 if (( SHOW_COLORS )) && [[ -t 1 && ${TERM:-dumb} != dumb && ! -v NO_COLOR ]]; then
-    GREEN=$'\033[32m'; YELLOW=$'\033[33m'; RED=$'\033[31m'; DIM=$'\033[2m'; RESET=$'\033[0m'; BLUE=$'\033[36m'
+    GRAY=$'\033[90m'; GREEN=$'\033[32m'; YELLOW=$'\033[33m'; RED=$'\033[31m'; DIM=$'\033[2m'; RESET=$'\033[0m'; BLUE=$'\033[36m'
 fi
 FULL='#'; EMPTY='-'
 case ${LC_ALL:-${LC_CTYPE:-${LANG:-}}} in
@@ -194,6 +194,11 @@ render_alerts() {
             [[ $level == "$severity" ]] || continue
             printf '%s%s%s\n' "$color" "$(motd_wrap_line "$cols" "$prefix: $message")" "$RESET"
         done
+    done
+    for entry in "${eol_alerts[@]}"; do
+        IFS='|' read -r level message <<< "$entry"
+        [[ $level == dim ]] || continue
+        printf '%s%s%s\n' "$GRAY" "$(motd_wrap_line "$cols" "$message")" "$RESET"
     done
     return 0
 }

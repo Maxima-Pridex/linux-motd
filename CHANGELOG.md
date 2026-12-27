@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.2.3
+
+- Check server packages against systemd and running processes in the background.
+- Show inactive disabled servers in gray. Keep EOL checks for running, failed, enabled or uncertain services.
+- Recognize Memcached, Percona server core and versioned PostgreSQL instances. Add server state tests.
+
 ## 2.2.2
 
 - Allow 10 seconds for RPM and dpkg-query inventory. Report timeout separately from other failures.

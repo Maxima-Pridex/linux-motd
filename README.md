@@ -5,10 +5,10 @@
 Lightweight Linux resource summary for interactive SSH logins.
 No external APIs at login, extra packages, or permanently running collector process.
 
-**Version 2.2.2** · Ubuntu 22.04+, Debian 12+, CentOS Stream 9, Rocky Linux 9 and AlmaLinux 9 with Bash and systemd.
+**Version 2.2.3** · Ubuntu 22.04+, Debian 12+, CentOS Stream 9, Rocky Linux 9 and AlmaLinux 9 with Bash and systemd.
 
 ```text
-Linux MOTD v2.2.2  portal  https://github.com/Maxima-Pridex/linux-motd
+Linux MOTD v2.2.3  portal  https://github.com/Maxima-Pridex/linux-motd
 
 OS: CentOS Stream 9                       Kernel: 5.14.0
 Uptime: 12d 4h 15m                        Time: 2026-12-12 13:15:00 MSK
@@ -273,3 +273,7 @@ sudo systemctl start linux-motd-snapshot.service
 ```
 
 [Acceptance checklist](tests/acceptance.md) · MIT
+
+### Server state and support dates
+
+The background collector reads systemd unit files, loaded services and process names once per software check. PostgreSQL, MySQL, MariaDB, Percona Server, Firebird, Redis and Memcached use this snapshot. A stopped, explicitly disabled server appears in gray as `(disabled)` without a lifecycle alert. Enabled but stopped services and failures generate warnings and keep lifecycle checks. Running servers and uncertain states retain normal checks. The service status can lag by one collection interval. PostgreSQL versioned units and executable paths help distinguish branches. Custom names and ambiguous instances may retain EOL checks. PHP, Java and Node.js do not require a service. Memcached has no bundled EOL dates and follows the unknown-date rule.

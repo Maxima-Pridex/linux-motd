@@ -170,6 +170,121 @@ web_checks() {
     done < <(ps -eo pid=,comm= | awk '$2~/^(php([0-9.]+)?|php-fpm[0-9.]*|httpd|apache2)$/ {print $1}')
 }
 
+# Snapshot once per inventory, never during login. Unit files include unloaded
+# disabled services; list-units also includes instantiated and transient units.
+server_snapshot() {
+    local processes pid exe version
+    local -a opts=(--no-pager --no-legend --plain --type=service)
+    unit_files=$(timeout -k 1s 3s systemctl "${opts[@]}" list-unit-files) || return 1
+    unit_states=$(timeout -k 1s 3s systemctl "${opts[@]}" list-units --all) || return 1
+    processes=$(timeout -k 1s 2s ps -eo pid=,ppid=,comm=) || return 1
+    [[ -n $unit_files && -n $unit_states && -n $processes ]] || return 1
+    daemons=$(awk '{print $3}' <<< "$processes")
+    # Only resolve postmasters, not each backend. An unversioned executable
+    # protects every branch from an unsafe disabled classification.
+    while read -r pid; do
+        [[ $pid =~ ^[0-9]+$ ]] || continue
+        exe=$(readlink "$PROC/$pid/exe") || exe=
+        version=any
+        if [[ $exe =~ /(pgsql-|postgresql/)([0-9]+([.][0-9]+)?)/bin/(postgres|postmaster)$ ]]; then
+            version=${BASH_REMATCH[2]}
+        fi
+        daemons+=$'\n'"pg:$version"
+    done < <(awk '$3~/^(postgres|postmaster)$/ {parent[$1]=$2}
+        END {for (p in parent) if (!(parent[p] in parent)) print p}' <<< "$processes")
+}
+
+server_state() {
+    local product=$1 branch=$2
+    awk -v product="$product" -v branch="$branch" -v multi="$multi_pg" '
+    function matches(n, v) {
+        sub(/[.]service$/, "", n)
+        if (n ~ /@$/) return 0
+        if (product=="PostgreSQL") {
+            if (n=="postgresql" || n=="postgres") return !multi
+            if (n !~ /^postgresql[-@][0-9]/) return 0
+            v=n; sub(/^postgresql[-@]/,"",v); sub(/[-@].*/,"",v)
+            return ("v" v == "v" branch)
+        }
+        sub(/@.*/, "", n)
+        if (product=="Redis") return n~/^(redis|redis-server|redis[0-9]+|redis[0-9]+-redis)$/
+        if (product=="Memcached") return n=="memcached"
+        if (product=="Firebird") return n~/^firebird([0-9.]+)?(-superclassic|-superserver|-classic)?$/
+        if (product=="MariaDB") return n~/^(mariadb|mysql|mysqld)$/
+        return n~/^(mysql|mysqld|percona|percona-server|mysql-server)$/
+    }
+    /^#files$/ {mode=1;next}
+    /^#units$/ {mode=2;next}
+    /^#ps$/ {mode=3;next}
+    multi && product=="PostgreSQL" && $1~/^(postgresql|postgres)[.]service$/ {
+        if (mode==2 && $3=="failed") failed=1
+        if (mode==2 && $3=="active" && $4!="exited") running=1
+    }
+    mode==1 && matches($1) && $2!="alias" {file[$1]=$2; names[$1]=1}
+    mode==2 && matches($1) {
+        if ($2=="not-found" && $3=="inactive") next
+        if (product=="PostgreSQL" && $1=="postgresql.service" && $3=="active" && $4=="exited") {
+            delete names[$1]; next
+        }
+        names[$1]=1; state[$1]=$3
+        if ($2!="loaded" && $3!="failed") state[$1]="unknown"
+    }
+    mode==3 {
+        if (product=="PostgreSQL" && ($1=="pg:any" || $1=="pg:" branch)) running=1
+        if (product=="Redis" && $1~/^(redis-server|redis-server-[0-9]+)$/) running=1
+        if (product=="Memcached" && $1=="memcached") running=1
+        if (product=="Firebird" && $1~/^(firebird|fbserver|fb_smp_server|fb_inet_server|fbguard)$/) running=1
+        if (product~/^(MariaDB|MySQL|Percona Server)$/ && $1~/^(mysqld|mariadbd|mysqld-debug)$/) running=1
+    }
+    END {
+        for (n in names) {
+            if (state[n]=="failed") failed=1
+            else if (state[n]=="active") running=1
+            else if (state[n]!="" && state[n]!="inactive") unknown=1
+            else if (file[n]~/^enabled(-runtime)?$/) {
+                enabled=1
+                if (n ~ /@/) instance=1
+            }
+            else if (file[n]=="disabled") disabled=1
+            else unknown=1
+        }
+        if (failed) print "failed"
+        else if (running && !instance) print "running"
+        else if (enabled) print "stopped"
+        else if (disabled && !unknown) print "disabled"
+        else print "unknown"
+    }' <<< "#files
+$unit_files
+#units
+$unit_states
+#ps
+$daemons"
+}
+
+installed_alerts() {
+    local ini=$1 today=$2 inventory=$3 branches product branch state
+    local unit_files= unit_states= daemons= ready=0 multi_pg=0
+    branches=$(lifecycle_branches <<< "$inventory")
+    if grep -qE '^(PostgreSQL|MySQL|MariaDB|Percona Server|Redis|Firebird|Memcached)[[:space:]]' <<< "$branches"; then
+        if server_snapshot; then ready=1; fi
+        if (( $(grep -c '^PostgreSQL' <<< "$branches") > 1 )); then multi_pg=1; fi
+    fi
+    while IFS=$'\t' read -r product branch; do
+        [[ -n $product && -n $branch ]] || continue
+        state=unknown
+        case $product in
+            PostgreSQL|MySQL|MariaDB|'Percona Server'|Redis|Firebird|Memcached)
+                if (( ready )); then state=$(server_state "$product" "$branch") || state=unknown; fi ;;
+        esac
+        case $state in
+            disabled) echo "dim|$product $branch (disabled)"; continue ;;
+            stopped) echo "yellow|$product $branch service is enabled but not running" ;;
+            failed) echo "yellow|$product $branch service failed" ;;
+        esac
+        software_eol_alert "$ini" "$product" "$branch" "$product $branch upstream support" "$today"
+    done <<< "$branches"
+}
+
 inventory_failure() {
     case "$1" in
         124) echo 'yellow|Software inventory timeout' ;;
@@ -196,7 +311,7 @@ collect() {
         inventory_failure "$?"
         inventory=
     fi
-    lifecycle_alerts "$INI" "$today" '' '' "$inventory"
+    installed_alerts "$INI" "$today" "$inventory"
     java_alerts "$INI" "$today"
     jenkins_checks
     duplicati_checks

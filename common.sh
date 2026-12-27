@@ -131,12 +131,13 @@ lifecycle_branches() {
          if(v !~ /^[0-9]+\.[0-9]+/) next
          split(v,a,"."); major=a[1]+0; minor=a[2]; sub(/[^0-9].*$/,"",minor); branch=major "." (minor+0); product=""
          if(p ~ /^(php([0-9]+\.[0-9]+)?(-cli|-fpm)?|libapache2-mod-php([0-9]+\.[0-9]+)?|php[0-9]+-php(-cli|-fpm)?)$/) product="PHP"
-         else if(p ~ /^(percona-server-server(-[0-9.]+)?|percona-server-mysql-server)$/) product="Percona Server"
+         else if(p ~ /^(percona-server-server(-core)?(-[0-9.]+)?|percona-server-mysql-server)$/) product="Percona Server"
          else if(p ~ /^(mariadb-server(-[0-9.]+)?|mariadb-server-core(-[0-9.]+)?)$/) product="MariaDB"
          else if(p ~ /^(mysql-server(-[0-9.]+)?|mysql-community-server|mysql-server-core(-[0-9.]+)?)$/) product="MySQL"
          else if(p ~ /^(postgresql-[0-9]+(\.[0-9]+)?|postgresql([0-9]+)?-server)$/) {product="PostgreSQL"; if(major>=10) branch=major}
          else if(p ~ /^firebird([0-9]+\.[0-9]+)?(-server|-super|-classic)?$/) product="Firebird"
          else if(p ~ /^(redis-server|redis)$/) product="Redis"
+         else if(p=="memcached") product="Memcached"
          else if(p ~ /^nodejs([0-9]+|-([0-9]+))?$/) {product="Node.js"; branch=major}
          if(product!="") print product "\t" branch
         }' | LC_ALL=C sort -u
@@ -815,7 +816,7 @@ software_cache_read() {
             return 0
         fi
         while IFS='|' read -r level message; do
-            [[ $level == red || $level == yellow ]] || continue
+            [[ $level == red || $level == yellow || $level == dim ]] || continue
             [[ -n $message && $message != *[[:cntrl:]]* && $message != *'|'* ]] || continue
             printf '%s|%s\n' "$level" "$message"
         done
