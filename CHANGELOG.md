@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.2.2
+
+- Allow 10 seconds for RPM and dpkg-query inventory. Report timeout separately from other failures.
+- Retry failed inventory on the first timer tick after 5 minutes. Keep the hourly interval after success.
+
 ## 2.2.1
 
 - Suppress distant EOL estimates and schedule a Redis 8.12 lifecycle review.

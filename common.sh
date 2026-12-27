@@ -99,13 +99,27 @@ os_support_label() {
 }
 
 # Local installed-package inventory only. No repository or network queries.
+inventory_query() {
+    local output rc
+    if output=$(LC_ALL=C timeout -k 1s 10s "$@" 2>&1); then
+        printf '%s' "$output"
+    else
+        rc=$?
+        (( rc != 124 )) || return 124
+        if motd_permission_error "$output"; then return 2; fi
+        return 1
+    fi
+}
+
 lifecycle_inventory() {
     if command -v dpkg-query >/dev/null; then
         local raw
-        raw=$(motd_capture timeout -k 1s 2s dpkg-query -W -f='${db:Status-Status}\t${binary:Package}\t${Version}\n') || return $?
+        raw=$(inventory_query dpkg-query -W -f='${db:Status-Status}\t${binary:Package}\t${Version}\n') || return $?
         printf '%s\n' "$raw" | awk -F '\t' '$1=="installed" {print $2 "\t" $3}'
     elif command -v rpm >/dev/null; then
-        motd_capture timeout -k 1s 2s rpm -qa --qf '%{NAME}\t%{VERSION}\n'
+        inventory_query rpm -qa --qf '%{NAME}\t%{VERSION}\n'
+    else
+        return 1
     fi
 }
 

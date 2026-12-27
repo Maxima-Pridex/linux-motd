@@ -5,10 +5,10 @@
 Lightweight Linux resource summary for interactive SSH logins.
 No external APIs at login, extra packages, or permanently running collector process.
 
-**Version 2.2.1** · Ubuntu 22.04+, Debian 12+, CentOS Stream 9, Rocky Linux 9 and AlmaLinux 9 with Bash and systemd.
+**Version 2.2.2** · Ubuntu 22.04+, Debian 12+, CentOS Stream 9, Rocky Linux 9 and AlmaLinux 9 with Bash and systemd.
 
 ```text
-Linux MOTD v2.2.1  portal  https://github.com/Maxima-Pridex/linux-motd
+Linux MOTD v2.2.2  portal  https://github.com/Maxima-Pridex/linux-motd
 
 OS: CentOS Stream 9                       Kernel: 5.14.0
 Uptime: 12d 4h 15m                        Time: 2026-12-12 13:15:00 MSK
@@ -147,7 +147,7 @@ Use `SHOW_NETWORK_FS=0` to skip remote filesystem collection.
 
 Local ext2/3/4, XFS and F2FS subtree mounts appear below the visible volume root with `(bind)` when the device numbers match. Capacity and inode alerts appear once. Remote mounts, Btrfs subvolumes, mounts without a visible root and detected project quotas stay separate.
 
-Only problems appear in `System alerts`. The existing `linux-motd.timer` runs `collect-software.sh` on startup and on the first tick after an hour has elapsed. A longer `NETWORK_INTERVAL` can delay that tick. Installation forces a refresh. The timestamp and alerts are cached in `/run/linux-motd/software.cache`. To refresh manually, run `sudo bash /opt/linux-motd/collect-software.sh --force`.
+Only problems appear in `System alerts`. The existing `linux-motd.timer` runs `collect-software.sh` on startup and on the first tick after an hour has elapsed. RPM and dpkg-query have 10 seconds to list packages. After Software inventory timeout or Software inventory unavailable, the next tick at least 300 seconds after the previous attempt retries the check. A longer `NETWORK_INTERVAL` can delay that tick. Installation forces a refresh. The timestamp and alerts are cached in `/run/linux-motd/software.cache`. To refresh manually, run `sudo bash /opt/linux-motd/collect-software.sh --force`.
 
 `data/lifecycle.ini` and `data/compatibility.ini` ship with program updates. `data/VERSION` records the dataset version, schema and minimum program version. Include the whole data directory in offline copies. There is no separate download yet.
 

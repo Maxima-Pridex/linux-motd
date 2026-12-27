@@ -170,11 +170,32 @@ web_checks() {
     done < <(ps -eo pid=,comm= | awk '$2~/^(php([0-9.]+)?|php-fpm[0-9.]*|httpd|apache2)$/ {print $1}')
 }
 
+inventory_failure() {
+    case "$1" in
+        124) echo 'yellow|Software inventory timeout' ;;
+        *) echo 'yellow|Software inventory unavailable' ;;
+    esac
+}
+
+software_cache_fresh() {
+    local file=$1 now=$2 stamp ttl=3600
+    read -r stamp < "$file" || return 1
+    [[ $stamp =~ ^[0-9]{10}$ ]] || return 1
+    if grep -Fxq -e 'yellow|Software inventory timeout' -e 'yellow|Software inventory unavailable' "$file"; then
+        ttl=300
+    fi
+    (( now >= 10#$stamp && now - 10#$stamp < ttl ))
+}
+
 collect() {
     local today os= release= inventory
     today=$(date +%F)
     read -r os release < <(os_pair) || :
-    inventory=$(lifecycle_inventory) || { echo 'yellow|Software inventory unavailable'; inventory=; }
+    if inventory=$(lifecycle_inventory); then :
+    else
+        inventory_failure "$?"
+        inventory=
+    fi
     lifecycle_alerts "$INI" "$today" '' '' "$inventory"
     java_alerts "$INI" "$today"
     jenkins_checks
@@ -189,11 +210,10 @@ main() {
     install -d -m 0755 "$CACHE_ROOT" || return 1
     exec 9>"$CACHE_ROOT/software.lock" || return 1
     flock -w 8 9 || return 1
-    local now stamp= file=$CACHE_ROOT/software.cache tmp
+    local now file=$CACHE_ROOT/software.cache tmp
     now=$(date +%s)
     if [[ ${1:-} != --force && -f $file ]]; then
-        read -r stamp < "$file" || :
-        if [[ $stamp =~ ^[0-9]{10}$ ]] && (( now>=stamp && now-stamp<3600 )); then return 0; fi
+        if software_cache_fresh "$file" "$now"; then return 0; fi
     fi
     tmp=$(mktemp "$CACHE_ROOT/.software.XXXXXX") || return 1
     trap 'rm -f -- "$tmp"; trap - RETURN' RETURN
