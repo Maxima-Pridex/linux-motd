@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.3.2
+
+- Review Memcached 1.6 on 2027-06-26. This is not an EOL date.
+
 ## 2.3.1
 
 - Show inactive DISABLED and MASKED servers in gray with support dates and day counts regardless of the alert window.

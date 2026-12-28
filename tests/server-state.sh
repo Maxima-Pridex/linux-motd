@@ -82,4 +82,12 @@ out=$(check "$pg")
 units='other.service loaded active running'
 files='memcached.service masked-runtime enabled'
 [[ $(check $'memcached\t1.6') == 'dim|MASKED: Memcached 1.6 upstream support: EOL unknown' ]]
+files='memcached.service enabled enabled'
+units='memcached.service loaded active running'
+mc=$'memcached\t1.6.40-1ubuntu0.3'
+[[ -z $(installed_alerts "$INI" 2027-06-25 "$mc") ]]
+for day in 26 27; do
+    [[ $(installed_alerts "$INI" "2027-06-$day" "$mc") == 'yellow|Memcached 1.6 upstream support: EOL unknown (review due)' ]]
+done
+[[ $(check $'memcached\t1.60.0') == 'yellow|Memcached 1.60 upstream support: EOL unknown' ]]
 echo 'Server state tests passed'
