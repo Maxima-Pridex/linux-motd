@@ -1,5 +1,19 @@
 # Changelog
 
+## 2.4.0
+
+- Add Linux Mint 21, 22 and 27 lifecycle dates, Mint Update scheduling and Ubuntu security pocket detection using UBUNTU_CODENAME.
+- Track APT checks on Ubuntu, Debian and Mint using a managed success hook when the distribution hook is absent. Preserve local changes.
+- Skip GVFS, document portals and temporary FreeRDP mounts. Keep other FUSE filesystems visible.
+- Split English and Russian usage guides into short READMEs and detailed reference pages.
+
+## 2.4.0
+
+- Add Linux Mint 21, 22 and 27 lifecycle dates, Mint Update scheduling and Ubuntu security pocket detection using UBUNTU_CODENAME.
+- Track APT checks on Ubuntu, Debian and Mint using a managed success hook when the distribution hook is absent. Preserve local changes.
+- Skip GVFS, document portals and temporary FreeRDP mounts. Keep other FUSE filesystems visible.
+- Split English and Russian usage guides into short READMEs and detailed reference pages.
+
 ## 2.3.2
 
 - Review Memcached 1.6 on 2027-06-26. This is not an EOL date.

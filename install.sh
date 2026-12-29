@@ -251,6 +251,11 @@ if [[ -f $STATE/install-path ]]; then
             printf '  DISABLE    Ubuntu 92-unattended-upgrades hook (restore on uninstall)\n'; changed=1
         fi
     fi
+    hook_plan=$( source "$SRC/common.sh"; source "$SRC/admin-common.sh"; load_config "$cfg"; motd_apt_hook_plan "$SHOW_UPDATES" )
+    case $hook_plan in
+        add|remove) printf '  APT hook: %s 99linux-motd\n' "$hook_plan"; changed=1;;
+        preserve) echo '  Preserving existing or locally modified APT configuration.';;
+    esac
     if (( ! changed )); then
         echo 'Already up to date. No files changed.'; exit 0
     fi

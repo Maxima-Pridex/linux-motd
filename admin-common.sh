@@ -279,6 +279,7 @@ admin_init() {
     for f in "$PROFILE" "$SERVICE" "$TIMER" "$UP_SERVICE" "$UP_TIMER" "$SNAP_SERVICE" "$SNAP_TIMER"; do managed_or_absent "$f" || { echo "Unmanaged file: $f" >&2; return 1; }; done
 }
 apply_update_configuration() {
+    motd_sync_apt_hook "$SHOW_UPDATES"
     if (( SHOW_UPDATES )); then
         write_managed "$UP_SERVICE" <<EOF
 $MARKER
@@ -392,4 +393,81 @@ systemctl start --no-block linux-motd.service
 apply_update_configuration
 systemctl start linux-motd-snapshot.service
 systemctl enable --now linux-motd-snapshot.timer
+}
+
+# Keep the hook self-contained. APT never calls a script from the installation tree.
+MOTD_APT_DIR=/etc/apt/apt.conf.d
+MOTD_STAMP_DIR=/var/lib/apt/periodic
+motd_apt_hook_text() {
+    cat <<'END_HOOK'
+// Managed by linux-motd
+APT::Update::Post-Invoke-Success {
+    "/usr/bin/touch /var/lib/apt/periodic/linux-motd-update-success-stamp 2>/dev/null || true";
+};
+END_HOOK
+}
+
+motd_native_stamp_status() {
+    local file=$MOTD_APT_DIR/15update-stamp status cfg cmd
+    status=$(dpkg-query -W -f='${db:Status-Status}' update-notifier-common 2>/dev/null) || status=
+    if [[ $status != installed ]]; then echo absent; return; fi
+    # A missing or disabled package conffile may be an administrator's decision.
+    if ! dpkg-query -S "$file" 2>/dev/null | grep -Fxq "update-notifier-common: $file"; then
+        echo absent; return
+    fi
+    if [[ -f $file && ! -L $file ]] && cfg=$(apt-config dump); then
+        while IFS= read -r cmd; do
+            [[ $cmd =~ ^(/usr/bin/|/bin/)?touch[[:space:]]+/var/lib/apt/periodic/update-success-stamp([[:space:]]|$) ]] || continue
+            if grep -Fq "APT::Update::Post-Invoke-Success:: \"$cmd\";" <<< "$cfg"; then
+                echo active; return
+            fi
+        done < <(sed -nE '/^[[:space:]]*(APT::Update::Post-Invoke-Success[[:space:]]*\{[[:space:]]*)?"/s/^[^"]*"([^"]*)".*/\1/p' "$file")
+    fi
+    echo disabled
+}
+
+motd_apt_hook_plan() {
+    local enabled=$1 file=$MOTD_APT_DIR/99linux-motd stamp=$MOTD_STAMP_DIR/linux-motd-update-success-stamp
+    local owned=0 native_status id
+    if [[ -e $file || -L $file ]]; then
+        if [[ ! -f $file || -L $file ]] || ! cmp -s "$file" <(motd_apt_hook_text); then echo preserve; return; fi
+        owned=1
+    fi
+    if (( enabled )); then
+        id=$(os_release_value /etc/os-release ID)
+        case $id in ubuntu|debian|linuxmint) ;; *) echo none; return;; esac
+        if ! command -v apt-config >/dev/null || ! command -v dpkg-query >/dev/null || [[ ! -d $MOTD_APT_DIR ]]; then echo none; return; fi
+        native_status=$(motd_native_stamp_status)
+        if [[ $native_status == absent ]]; then
+            if (( owned )); then echo none
+            elif [[ -e $stamp || -L $stamp ]]; then echo preserve
+            else echo add; fi
+            return
+        fi
+    fi
+    if (( owned )); then echo remove; else echo none; fi
+}
+
+motd_sync_apt_hook() {
+    local action file=$MOTD_APT_DIR/99linux-motd stamp=$MOTD_STAMP_DIR/linux-motd-update-success-stamp tmp
+    action=$(motd_apt_hook_plan "$1")
+    case $action in
+        none) return 0;;
+        preserve) echo 'Leaving local APT files unchanged.' >&2; return 0;;
+        add|remove) trusted_path "$MOTD_APT_DIR" && trusted_path "$MOTD_STAMP_DIR" || return 1;;
+        *) return 1;;
+    esac
+    if [[ $action == add ]]; then
+        [[ -d $MOTD_STAMP_DIR ]] || install -d -m 0755 "$MOTD_STAMP_DIR"
+        tmp=$(mktemp "$MOTD_APT_DIR/.linux-motd.XXXXXX")
+        if ! motd_apt_hook_text > "$tmp" || ! chmod 0644 "$tmp" || ! ln -T "$tmp" "$file"; then
+            rm -f -- "$tmp"; return 1
+        fi
+        rm -f -- "$tmp"
+        echo "Installed $file"
+    else
+        rm -f -- "$file"
+        if [[ -f $stamp && ! -L $stamp && ! -s $stamp ]]; then rm -f -- "$stamp"; fi
+        echo "Removed $file"
+    fi
 }

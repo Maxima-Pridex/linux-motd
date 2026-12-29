@@ -68,7 +68,7 @@ os_support_date() {
     value=$(os_release_value "$release" SUPPORT_END)
     if os_support_valid_date "$value"; then printf '%s\n' "$value"; return 0; fi
     [[ $id =~ ^[a-zA-Z0-9._-]+$ && $version =~ ^[a-zA-Z0-9._+-]+$ && -f $ini && -r $ini ]] || return 1
-    if [[ $id == almalinux && $version =~ ^[0-9]+[.][0-9]+$ ]]; then version=${version%%.*}; fi
+    if [[ ( $id == almalinux || $id == linuxmint ) && $version =~ ^[0-9]+[.][0-9]+$ ]]; then version=${version%%.*}; fi
     value=$(awk -v id="$id" -v version="$version" '
         function trim(v){sub(/^[[:space:]]+/,"",v);sub(/[[:space:]]+$/,"",v);return v}
         {line=trim($0)}
@@ -272,10 +272,11 @@ read_mounts() {
         printf -v source '%b' "${f[i+2]}"
         type=${f[i+1]}
         case $type in
-            autofs) mode=block;;
+            autofs|fuse.gvfsd-fuse|fuse.portal) mode=block;;
+            fuse) if [[ $target == /tmp/FreeRDP.* ]]; then mode=block; else mode=remote; fi;;
             nfs|nfs4|cifs|smb3|smbfs|davfs|davfs2|fuse.davfs*|fuse.sshfs|sshfs|9p|ceph|glusterfs|fuse.glusterfs|lustre|afs|fuse.rclone|fuse.s3fs|fuse.gcsfuse|virtiofs) mode=remote;;
             ext2|ext3|ext4|xfs|btrfs|zfs|f2fs|jfs|reiserfs|vfat|msdos|exfat|ntfs|ntfs3|udf|iso9660|fuseblk|bcachefs) mode=local;;
-            fuse|fuse.*) mode=remote;;
+            fuse.*) mode=remote;;
             *) mode=skip;;
         esac
         # All entries stay available for ancestor checks, even hidden entries.
@@ -448,8 +449,8 @@ rpm_kernel_status() {
 apt_check_stamp() {
     local dir=${1:-/var/lib/apt/periodic} name stamp best=0 now
     now=$(date +%s) || return 1
-    for name in update-success-stamp update-stamp; do
-        [[ -f $dir/$name ]] || continue
+    for name in update-success-stamp update-stamp linux-motd-update-success-stamp; do
+        [[ -f $dir/$name && ! -L $dir/$name ]] || continue
         stamp=$(stat -c %Y -- "$dir/$name" 2>/dev/null) || continue
         [[ $stamp =~ ^[1-9][0-9]{0,11}$ ]] && (( stamp <= now && stamp > best )) || continue
         best=$stamp
@@ -489,6 +490,7 @@ dnf_check_stamp() {
 # by a newer version in -updates. Restrict classification to trusted OS pockets.
 apt_local_counts() {
     local os=$1 codename=$2 interpreter=${3:-/usr/bin/python3}
+    if [[ $os == linuxmint ]]; then os=ubuntu; fi
     [[ $os == ubuntu || $os == debian ]] || return 1
     [[ $codename =~ ^[a-z][a-z0-9-]*$ && -x $interpreter ]] || return 1
     timeout -k 2s 20s "$interpreter" - "$os" "$codename" <<'PYAPT'
@@ -607,6 +609,8 @@ motd_apt_reboot_policy() {
 }
 
 motd_update_schedule() {
+    local release=${1:-/etc/os-release} mint_flag=${2:-/var/lib/linuxmint/mintupdate-automatic-upgrades-enabled}
+    local mint_timer=mintupdate-automation-upgrade.timer mint=0
     local manager cfg raw id= key value unit service mode t check= install= combined=0 policy
     local periodic_check periodic_install active_count=0 unknown=0 timer_failed=0 selected= download apply reboot
     local -a units=() timers=()
@@ -615,6 +619,10 @@ motd_update_schedule() {
         manager=apt
         timers=(apt-daily.timer apt-daily-upgrade.timer)
         units=("${timers[@]}" apt-daily.service apt-daily-upgrade.service)
+        if [[ $(os_release_value "$release" ID) == linuxmint && -f $mint_flag ]]; then
+            mint=1
+            units+=("$mint_timer")
+        fi
     elif command -v dnf >/dev/null; then
         manager=dnf
         timers=(dnf-automatic.timer dnf-automatic-install.timer dnf-automatic-download.timer dnf-automatic-notifyonly.timer)
@@ -638,6 +646,19 @@ motd_update_schedule() {
                 id=; rec_load=; rec_state=; rec_time=; rec_trigger=; rec_exec=;;
         esac
     done <<< "$raw"$'\n'
+    # Mint's own scheduler runs independently of APT::Periodic.
+    if (( mint )); then
+        case ${loads[$mint_timer]:-}:${states[$mint_timer]:-} in
+            loaded:active|loaded:activating)
+                [[ ${triggers[$mint_timer]:-} == mintupdate-automation-upgrade.service ]] || { printf 'Unknown'; return; }
+                t=$(motd_timer_date "${times[$mint_timer]:-}")
+                if [[ $t == Unknown ]]; then printf 'Enabled'; else printf 'Enabled (%s)' "$t"; fi
+                return;;
+            loaded:failed) printf 'Timer failed'; return;;
+            loaded:inactive|masked:*|not-found:*) ;; # Other APT timers may still apply.
+            *) printf 'Unknown'; return;;
+        esac
+    fi
     for unit in "${timers[@]}"; do
         case ${loads[$unit]:-} in
             not-found|masked) continue;; loaded) ;; *) unknown=1; continue;;

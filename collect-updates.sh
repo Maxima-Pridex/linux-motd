@@ -15,13 +15,14 @@ if [[ $os_id == ubuntu ]]; then
     kept_back=$(unattended_kept_back /var/lib/unattended-upgrades/kept-back)
 fi
 if command -v apt-get >/dev/null && [[ -d /var/lib/apt/lists ]]; then
-    if [[ -x /usr/lib/update-notifier/apt-check ]]; then
+    if [[ $os_id != linuxmint && -x /usr/lib/update-notifier/apt-check ]]; then
         if raw=$(timeout -k 2s 20s /usr/lib/update-notifier/apt-check 2>&1) && [[ $raw =~ ^([0-9]+)\;([0-9]+)$ ]]; then
             available=${BASH_REMATCH[1]}; security=${BASH_REMATCH[2]}
         fi
     fi
     if [[ $available == Unknown ]]; then
         codename=$(awk -F= '$1=="VERSION_CODENAME" {gsub(/"/,"",$2);print $2;exit}' /etc/os-release)
+        if [[ $os_id == linuxmint ]]; then codename=$(os_release_value /etc/os-release UBUNTU_CODENAME); fi
         if raw=$(apt_local_counts "$os_id" "$codename" 2>/dev/null) && [[ $raw =~ ^([0-9]+)\;([0-9]+|Unknown)$ ]]; then
             available=${BASH_REMATCH[1]}; security=${BASH_REMATCH[2]}
         fi

@@ -8,6 +8,7 @@ read -r -p 'Uninstall linux-motd? [y/N]: ' answer
 [[ $answer =~ ^([yY]|[yY][eE][sS])$ ]] || exit 0
     [[ -n $DEST ]] || { echo 'Not installed.'; exit 0; }
     trusted_path "$DEST/data" || exit 1
+    motd_sync_apt_hook 0
     bitrix_restore
     stock_extra restore 90-updates-available
     stock_extra restore 98-reboot-required
