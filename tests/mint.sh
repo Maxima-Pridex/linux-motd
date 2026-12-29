@@ -58,7 +58,7 @@ os=rocky
 for os in ubuntu debian linuxmint; do [[ $(motd_apt_hook_plan 1) == add ]]; done
 echo 'APT::Update::Post-Invoke-Success {"touch /var/lib/apt/periodic/update-success-stamp 2>/dev/null || true";};' > "$native"
 motd_sync_apt_hook 1
-[[ $(motd_apt_hook_plan 1) == none ]]
+[[ $(motd_apt_hook_plan 1) == unchanged ]]
 apt-config dump | grep 'linux-motd-update-success-stamp'
 touch -d @1000 "$MOTD_STAMP_DIR/update-stamp"
 touch -d @2000 "$stamp"
@@ -75,10 +75,14 @@ motd_sync_apt_hook 1
 pkg=missing
 motd_sync_apt_hook 1
 echo '// customized' >> "$hook"
-motd_sync_apt_hook 0
-[[ -s $hook ]]
-rm "$hook"
+[[ $(motd_apt_hook_plan 1) == change ]]
 motd_sync_apt_hook 1
+cmp "$hook" <(motd_apt_hook_text)
+echo "// customized" >> "$hook"
 motd_sync_apt_hook 0
 [[ ! -e $hook ]]
 echo 'OK APT hook installation, timestamps, migration, local edits and removal'
+ln -s "$native" "$hook"
+[[ $(motd_apt_hook_plan 1) == unsafe ]]
+[[ $(motd_apt_hook_plan 0) == unsafe ]]
+echo "OK symlink protection"

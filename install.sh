@@ -203,6 +203,15 @@ if [[ -f $STATE/install-path ]]; then
     if [[ -e $DEST/os-support.ini || -L $DEST/os-support.ini ]]; then removed_files+=(os-support.ini); changed=1; fi
     if (( migrate_bars )); then changed_files+=('config.conf: SHOW_BARS=1 -> 0 (new compact layout; can be re-enabled)'); fi
     if (( migrate_admin_groups )); then changed_files+=('config.conf: remove ADMIN_GROUPS (all interactive SSH users)'); changed=1; fi
+    hook_plan=$( source "$SRC/common.sh"; source "$SRC/admin-common.sh"; load_config "$cfg"; motd_apt_hook_plan "$SHOW_UPDATES" )
+    hook_path=/etc/apt/apt.conf.d/99linux-motd
+    case $hook_plan in
+        add) added_files+=("$hook_path"); changed=1;;
+        change) changed_files+=("$hook_path"); changed=1;;
+        unchanged) unchanged_files+=("$hook_path");;
+        remove) removed_files+=("$hook_path"); changed=1;;
+        unsafe) echo "Skipping unsafe APT hook or stamp: $hook_path" >&2;;
+    esac
     if (( ${#added_files[@]} )); then printf '  ADDED      %s\n' "${added_files[@]}" | sort -f; fi
     if (( ${#changed_files[@]} )); then printf '  CHANGED    %s\n' "${changed_files[@]}" | sort -f; fi
     if (( ${#removed_files[@]} )); then printf '  REMOVED    %s\n' "${removed_files[@]}" | sort -f; fi
@@ -251,11 +260,6 @@ if [[ -f $STATE/install-path ]]; then
             printf '  DISABLE    Ubuntu 92-unattended-upgrades hook (restore on uninstall)\n'; changed=1
         fi
     fi
-    hook_plan=$( source "$SRC/common.sh"; source "$SRC/admin-common.sh"; load_config "$cfg"; motd_apt_hook_plan "$SHOW_UPDATES" )
-    case $hook_plan in
-        add|remove) printf '  APT hook: %s 99linux-motd\n' "$hook_plan"; changed=1;;
-        preserve) echo '  Preserving existing or locally modified APT configuration.';;
-    esac
     if (( ! changed )); then
         echo 'Already up to date. No files changed.'; exit 0
     fi

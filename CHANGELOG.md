@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.4.1
+
+- Report running automatic upgrade services with elapsed minutes, and failed services, for Mint, APT and DNF.
+- Include the managed APT hook in the standard update plan. Replace local edits to 99linux-motd on update and retain config.conf.
+
 ## 2.4.0
 
 - Add Linux Mint 21, 22 and 27 lifecycle dates, Mint Update scheduling and Ubuntu security pocket detection using UBUNTU_CODENAME.

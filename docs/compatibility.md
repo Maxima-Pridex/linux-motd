@@ -8,7 +8,7 @@ Mint 21.x, 22.x and 27.x use the final day of each published support month. Ubun
 
 With `SHOW_UPDATES=1` on Ubuntu, Debian and Mint, the installer checks dpkg ownership of `15update-stamp`, its contents and the effective command in `apt-config dump`. It adds `/etc/apt/apt.conf.d/99linux-motd` if the stock hook from `update-notifier-common` is absent. Other hooks do not qualify. A removed or disabled registered stock file is respected.
 
-Reapplying the installation after the stock hook appears, disabling package monitoring or uninstalling removes the unchanged managed hook and its empty stamp. Local edits are preserved.
+Reapplying the installation after the stock hook appears, disabling package monitoring or uninstalling removes the managed hook and its empty stamp. Updates overwrite local edits to the reserved file `99linux-motd`. Keep custom APT rules in a separate file. The installer retains `config.conf`.
 
 ### OS support dates
 

@@ -540,7 +540,7 @@ PYAPT
 motd_unit_snapshot() {
     LC_ALL=C timeout -k 1s 1s systemctl --no-pager show \
         -p Id -p LoadState -p ActiveState -p SubState -p NextElapseUSecRealtime \
-        -p Triggers -p ExecStart -- "$@" 2>&1
+        -p Triggers -p ExecStart -p ExecMainStartTimestamp -- "$@" 2>&1
 }
 
 motd_timer_date() {
@@ -608,25 +608,46 @@ motd_apt_reboot_policy() {
     esac
 }
 
+# systemctl reports timestamps in the local zone. Parse the local calendar
+# fields so that date need not recognize a particular timezone abbreviation.
+motd_upgrade_state() {
+    local state=$1 sub=$2 stamp=$3 now=${4:-} start elapsed
+    case $state:$sub in
+        failed:*) printf 'Failed'; return 0;;
+        activating:start|active:running) ;;
+        *) return 1;;
+    esac
+    printf 'Running'
+    if [[ $stamp =~ ([0-9]{4}-[0-9]{2}-[0-9]{2})[[:space:]]([0-9]{2}:[0-9]{2}:[0-9]{2}) ]]; then
+        start=$(date -d "${BASH_REMATCH[1]} ${BASH_REMATCH[2]}" +%s 2>/dev/null) || return 0
+        [[ -n $now ]] || now=$(date +%s) || return 0
+        if (( start > 0 && start <= now )); then
+            elapsed=$(( (now-start)/60 ))
+            if (( elapsed )); then printf ' (%d min)' "$elapsed"; else printf ' (<1 min)'; fi
+        fi
+    fi
+    return 0
+}
+
 motd_update_schedule() {
     local release=${1:-/etc/os-release} mint_flag=${2:-/var/lib/linuxmint/mintupdate-automatic-upgrades-enabled}
     local mint_timer=mintupdate-automation-upgrade.timer mint=0
     local manager cfg raw id= key value unit service mode t check= install= combined=0 policy
     local periodic_check periodic_install active_count=0 unknown=0 timer_failed=0 selected= download apply reboot
     local -a units=() timers=()
-    local -A loads=() states=() times=() triggers=() commands=()
+    local -A loads=() states=() times=() triggers=() commands=() substates=() started=()
     if command -v apt-config >/dev/null && command -v apt-get >/dev/null; then
         manager=apt
         timers=(apt-daily.timer apt-daily-upgrade.timer)
         units=("${timers[@]}" apt-daily.service apt-daily-upgrade.service)
         if [[ $(os_release_value "$release" ID) == linuxmint && -f $mint_flag ]]; then
             mint=1
-            units+=("$mint_timer")
+            units+=("$mint_timer" mintupdate-automation-upgrade.service)
         fi
     elif command -v dnf >/dev/null; then
         manager=dnf
         timers=(dnf-automatic.timer dnf-automatic-install.timer dnf-automatic-download.timer dnf-automatic-notifyonly.timer)
-        units=("${timers[@]}")
+        units=("${timers[@]}" dnf-automatic.service dnf-automatic-install.service)
     else printf 'Unknown'; return; fi
     if ! command -v systemctl >/dev/null; then printf 'Unknown'; return; fi
     # systemctl may return nonzero for a missing unit while supplying other records.
@@ -634,23 +655,31 @@ motd_update_schedule() {
         if motd_permission_error "$raw"; then printf 'Permission denied'; return; fi
     fi
     # Records can be returned in any property order. Store each complete record.
-    local rec_load= rec_state= rec_time= rec_trigger= rec_exec=
+    local rec_sub= rec_start= rec_load= rec_state= rec_time= rec_trigger= rec_exec=
     while IFS='=' read -r key value; do
         case $key in
             Id) id=$value;; LoadState) rec_load=$value;; ActiveState) rec_state=$value;;
+            SubState) rec_sub=$value;; ExecMainStartTimestamp) rec_start=$value;;
             NextElapseUSecRealtime) rec_time=$value;; Triggers) rec_trigger=$value;; ExecStart) rec_exec=$value;;
             '') if [[ -n $id ]]; then
+                    substates[$id]=$rec_sub; started[$id]=$rec_start
                     loads[$id]=$rec_load; states[$id]=$rec_state; times[$id]=$rec_time
                     triggers[$id]=$rec_trigger; commands[$id]=$rec_exec
                 fi
-                id=; rec_load=; rec_state=; rec_time=; rec_trigger=; rec_exec=;;
+                id=; rec_sub=; rec_start=; rec_load=; rec_state=; rec_time=; rec_trigger=; rec_exec=;;
         esac
     done <<< "$raw"$'\n'
+    # Local helper inputs come from the same bounded systemctl snapshot.
+    local runtime=
     # Mint's own scheduler runs independently of APT::Periodic.
     if (( mint )); then
         case ${loads[$mint_timer]:-}:${states[$mint_timer]:-} in
             loaded:active|loaded:activating)
                 [[ ${triggers[$mint_timer]:-} == mintupdate-automation-upgrade.service ]] || { printf 'Unknown'; return; }
+                service=mintupdate-automation-upgrade.service
+                if runtime=$(motd_upgrade_state "${states[$service]:-}" "${substates[$service]:-}" "${started[$service]:-}"); then
+                    printf '%s' "$runtime"; return
+                fi
                 t=$(motd_timer_date "${times[$mint_timer]:-}")
                 if [[ $t == Unknown ]]; then printf 'Enabled'; else printf 'Enabled (%s)' "$t"; fi
                 return;;
@@ -690,6 +719,9 @@ motd_update_schedule() {
                 if [[ -z $check || $check == Unknown || ( $t != Unknown && $t < $check ) ]]; then check=$t; fi
             fi
             if [[ $mode == install || $mode == both ]] && motd_periodic_enabled "$periodic_install"; then
+                if runtime=$(motd_upgrade_state "${states[$service]:-}" "${substates[$service]:-}" "${started[$service]:-}"); then
+                    printf '%s' "$runtime"; return
+                fi
                 if [[ -z $install || $install == Unknown || ( $t != Unknown && $t < $install ) ]]; then install=$t; fi
             fi
             if [[ $mode == both ]] && (( active_count == 1 )); then combined=1; fi
@@ -728,6 +760,10 @@ motd_update_schedule() {
             dnf-automatic-notifyonly.timer) apply=no; download=no;;
         esac
         if motd_bool "$apply"; then
+            service=${selected%.timer}.service
+            if runtime=$(motd_upgrade_state "${states[$service]:-}" "${substates[$service]:-}" "${started[$service]:-}"); then
+                printf '%s' "$runtime"; return
+            fi
             case ${reboot,,} in
                 never) policy='No auto reboot';; when-needed) policy='Reboot if required';;
                 when-changed) policy='Reboot after changes';; *) policy='Auto reboot unknown';;

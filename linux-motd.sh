@@ -277,7 +277,11 @@ render_layout() {
             printf 'Available: %s%s%s%*sSecurity: %s%s%s\n' "$ac" "$available" "$RESET" "$((second_col-${#left}))" '' "$sc" "$security" "$RESET"
         else printf 'Available: %s%s%s\nSecurity: %s%s%s\n' "$ac" "$available" "$RESET" "$sc" "$security" "$RESET"; fi
         pair "Last check: $check_display" "Last update: $last_update"
-        motd_wrap_line "$cols" "Auto update: $schedule"
+        case $schedule in
+            Running*) printf '%s%s%s\n' "$BLUE" "$(motd_wrap_line "$cols" "Auto update: $schedule")" "$RESET";;
+            Failed) printf '%s%s%s\n' "$RED" "$(motd_wrap_line "$cols" "Auto update: $schedule")" "$RESET";;
+            *) motd_wrap_line "$cols" "Auto update: $schedule";;
+        esac
         if (( cache_denied )); then printf '%s  Permission denied (update cache)%s\n' "$YELLOW" "$RESET"
         elif [[ $collected =~ ^[0-9]+$ ]] && (( collected > 0 )); then
             if (( now-collected > UPDATE_CHECK_INTERVAL*2+60 )); then printf '%s  Cached data stale%s\n' "$YELLOW" "$RESET"; fi

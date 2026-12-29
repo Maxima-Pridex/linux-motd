@@ -428,9 +428,10 @@ motd_native_stamp_status() {
 
 motd_apt_hook_plan() {
     local enabled=$1 file=$MOTD_APT_DIR/99linux-motd stamp=$MOTD_STAMP_DIR/linux-motd-update-success-stamp
-    local owned=0 native_status id
+    local owned=0 native_status id status=unchanged
     if [[ -e $file || -L $file ]]; then
-        if [[ ! -f $file || -L $file ]] || ! cmp -s "$file" <(motd_apt_hook_text); then echo preserve; return; fi
+        if [[ ! -f $file || -L $file ]]; then echo unsafe; return; fi
+        if ! cmp -s "$file" <(motd_apt_hook_text); then status=change; fi
         owned=1
     fi
     if (( enabled )); then
@@ -439,8 +440,8 @@ motd_apt_hook_plan() {
         if ! command -v apt-config >/dev/null || ! command -v dpkg-query >/dev/null || [[ ! -d $MOTD_APT_DIR ]]; then echo none; return; fi
         native_status=$(motd_native_stamp_status)
         if [[ $native_status == absent ]]; then
-            if (( owned )); then echo none
-            elif [[ -e $stamp || -L $stamp ]]; then echo preserve
+            if [[ -L $stamp || ( -e $stamp && ( ! -f $stamp || -s $stamp ) ) ]]; then echo unsafe
+            elif (( owned )); then echo "$status"
             else echo add; fi
             return
         fi
@@ -452,15 +453,20 @@ motd_sync_apt_hook() {
     local action file=$MOTD_APT_DIR/99linux-motd stamp=$MOTD_STAMP_DIR/linux-motd-update-success-stamp tmp
     action=$(motd_apt_hook_plan "$1")
     case $action in
-        none) return 0;;
-        preserve) echo 'Leaving local APT files unchanged.' >&2; return 0;;
-        add|remove) trusted_path "$MOTD_APT_DIR" && trusted_path "$MOTD_STAMP_DIR" || return 1;;
+        none|unchanged) return 0;;
+        unsafe) echo "Skipping unsafe APT hook or stamp: $file" >&2; return 0;;
+        add|change|remove) trusted_path "$MOTD_APT_DIR" && trusted_path "$MOTD_STAMP_DIR" || return 1;;
         *) return 1;;
     esac
-    if [[ $action == add ]]; then
+    if [[ $action == add || $action == change ]]; then
         [[ -d $MOTD_STAMP_DIR ]] || install -d -m 0755 "$MOTD_STAMP_DIR"
         tmp=$(mktemp "$MOTD_APT_DIR/.linux-motd.XXXXXX")
-        if ! motd_apt_hook_text > "$tmp" || ! chmod 0644 "$tmp" || ! ln -T "$tmp" "$file"; then
+        if ! motd_apt_hook_text > "$tmp" || ! chmod 0644 "$tmp"; then
+            rm -f -- "$tmp"; return 1
+        fi
+        if [[ $action == change ]]; then
+            mv -fT -- "$tmp" "$file" || { rm -f -- "$tmp"; return 1; }
+        elif ! ln -T "$tmp" "$file"; then
             rm -f -- "$tmp"; return 1
         fi
         rm -f -- "$tmp"

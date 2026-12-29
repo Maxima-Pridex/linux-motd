@@ -4,6 +4,8 @@
 
 ## Collection details
 
+A recognized automatic installation service takes precedence over its next scheduled time. Mint, APT and DNF show `Running (11 min)` in cyan while the main job runs, or `Running` without a usable start time. `Failed` indicates a failed systemd service. A successful unit exit does not guarantee that every package was installed. Elapsed minutes reflect the last snapshot. Check-only and download-only jobs keep their schedule labels.
+
 Mint reports the next active `mintupdate-automation-upgrade.timer` run when `/var/lib/linuxmint/mintupdate-automatic-upgrades-enabled` exists. Battery policy can skip a run. In other cases the APT scheduler is checked.
 
 Counts refer to binary packages per architecture. MintUpdate can group several packages together. Mint security counts use Ubuntu security pockets. Mint-specific classifications can differ.
@@ -13,7 +15,7 @@ The newest valid timestamp wins across the two stock stamps and `/var/lib/apt/pe
 The collector skips `fuse.gvfsd-fuse`, `fuse.portal`, plain `fuse` under `/tmp/FreeRDP.*` and their descendants.
 
 ```text
-Linux MOTD v2.4.0  portal  https://github.com/Maxima-Pridex/linux-motd
+Linux MOTD v2.4.1  portal  https://github.com/Maxima-Pridex/linux-motd
 
 OS: CentOS Stream 9                       Kernel: 5.14.0
 Uptime: 12d 4h 15m                        Time: 2026-12-12 13:15:00 MSK
