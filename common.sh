@@ -68,7 +68,11 @@ os_support_date() {
     value=$(os_release_value "$release" SUPPORT_END)
     if os_support_valid_date "$value"; then printf '%s\n' "$value"; return 0; fi
     [[ $id =~ ^[a-zA-Z0-9._-]+$ && $version =~ ^[a-zA-Z0-9._+-]+$ && -f $ini && -r $ini ]] || return 1
-    if [[ ( $id == almalinux || $id == linuxmint ) && $version =~ ^[0-9]+[.][0-9]+$ ]]; then version=${version%%.*}; fi
+    if [[ ( $id == rocky || $id == almalinux || $id == linuxmint ) && $version =~ ^[0-9]+[.][0-9]+$ ]]; then version=${version%%.*}; fi
+    if [[ $id == redos ]]; then
+        if [[ $version =~ ^7\.3(\.[0-9]+)?$ ]]; then version=7.3; fi
+        if [[ $version =~ ^8(\.0(\.[0-9]+)?)?$ ]]; then version=8; fi
+    fi
     value=$(awk -v id="$id" -v version="$version" '
         function trim(v){sub(/^[[:space:]]+/,"",v);sub(/[[:space:]]+$/,"",v);return v}
         {line=trim($0)}
