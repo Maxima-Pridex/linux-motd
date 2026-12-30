@@ -2,7 +2,7 @@
 
 [linux-motd](../README.md)
 
-Run `sudo bash /opt/linux-motd/config.sh` to edit `config.conf` in the installation directory, validate the edited copy and apply settings. `0` and `1` toggle features.
+Run `/opt/linux-motd/config.sh` to edit `config.conf` in the installation directory, validate the edited copy and apply settings. `0` and `1` toggle features.
 Defaults: warning 80%, critical 90%, 20-character bars, network interval 300s,
 colors, IP, CPU model and network filesystems enabled; bars disabled (`SHOW_BARS=0`).
 Use `SHOW_NETWORK_FS=0` to skip remote filesystem collection.
@@ -19,13 +19,13 @@ Download the standalone installer (review it before running as root):
 
 ```sh
 curl -fL https://raw.githubusercontent.com/Maxima-Pridex/linux-motd/main/install.sh -o install.sh
-sudo bash install.sh
+bash install.sh
 ```
 
 Alternatively, extract a source archive, enter `linux-motd`, run:
 
 ```sh
-sudo bash install.sh
+bash install.sh
 ```
 
 Only the first installation asks for a dedicated absolute path (default:
@@ -48,7 +48,7 @@ Manual run, using the default location:
 To update, run the installed copy:
 
 ```sh
-sudo bash /opt/linux-motd/install.sh
+/opt/linux-motd/update.sh
 ```
 
 It downloads the current `main` archive into a private temporary directory and
@@ -60,7 +60,7 @@ The installer preserves the path and configuration. It downloads and validates t
 For unattended installation or updates, pass `-y` (or `--yes`):
 
 ```sh
-sudo bash /opt/linux-motd/install.sh -y
+/opt/linux-motd/update.sh -y
 ```
 
 The flag is forwarded to the downloaded installer. The update plan is still
@@ -78,8 +78,8 @@ repository is saved in `/etc/linux-motd/repository`.
 For offline installation, run `install.sh` from a complete extracted source tree outside the installed directory. To edit, validate and apply settings, or uninstall:
 
 ```sh
-sudo bash /opt/linux-motd/config.sh
-sudo bash /opt/linux-motd/uninstall.sh
+/opt/linux-motd/config.sh
+/opt/linux-motd/uninstall.sh
 ```
 
 Uninstall asks for explicit confirmation (`[y/N]`), disables the timers, removes the managed units and profile hook,

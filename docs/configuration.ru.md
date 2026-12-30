@@ -16,14 +16,14 @@
 
 ```bash
 curl -fL https://raw.githubusercontent.com/Maxima-Pridex/linux-motd/main/install.sh -o install.sh
-sudo bash install.sh
+bash install.sh
 ```
 
 Для локальной установки распакуйте архив, перейдите в каталог
 `linux-motd` и выполните:
 
 ```bash
-sudo bash install.sh
+bash install.sh
 ```
 
 При первой установке запрашивается каталог установки. Дополнительный вопрос
@@ -35,7 +35,7 @@ Enter выбирает `/opt/linux-motd`. Каталог должен быть �
 установленную копию:
 
 ```bash
-sudo bash /opt/linux-motd/install.sh
+/opt/linux-motd/update.sh
 ```
 
 Установщик скачает архив ветки `main` во временный защищённый каталог
@@ -46,7 +46,7 @@ sudo bash /opt/linux-motd/install.sh
 Для установки и обновления без запросов используйте `-y` (или `--yes`):
 
 ```bash
-sudo bash /opt/linux-motd/install.sh -y
+/opt/linux-motd/update.sh -y
 ```
 
 Параметр передаётся скачанному установщику. План обновления выводится, но
@@ -63,8 +63,8 @@ sudo bash /opt/linux-motd/install.sh -y
 
 ```bash
 /opt/linux-motd/linux-motd.sh
-sudo bash /opt/linux-motd/config.sh
-sudo bash /opt/linux-motd/uninstall.sh
+/opt/linux-motd/config.sh
+/opt/linux-motd/uninstall.sh
 ```
 
 При удалении убираются созданные установщиком файлы и таймер, восстанавливается

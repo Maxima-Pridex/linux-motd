@@ -1,5 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
+if (( EUID != 0 )); then
+    command -v sudo >/dev/null || { echo 'sudo unavailable. Run as root.' >&2; exit 1; }
+    exec sudo -- /bin/bash -- "${BASH_SOURCE[0]}" "$@"
+fi
 BASE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 [[ $# == 0 ]] || exit 2
 source "$BASE/admin-common.sh"

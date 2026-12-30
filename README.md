@@ -1,6 +1,6 @@
 # linux-motd
 
-[Русский](README.ru.md) · **2.5.0**
+[Русский](README.ru.md) · **2.5.1**
 
 Spot a full disk, a failed service or pending security fixes as soon as you sign in over SSH. Run the same summary in a local terminal.
 
@@ -16,7 +16,7 @@ Requires Bash and systemd · Linux Mint 21/22/27 (Ubuntu), Ubuntu 22.04+, Debian
 
 ```sh
 curl -fL https://raw.githubusercontent.com/Maxima-Pridex/linux-motd/main/install.sh -o install.sh
-sudo bash install.sh
+bash install.sh
 ```
 
 The default directory is `/opt/linux-motd`. On Mint, Ubuntu and Debian the installer may add `99linux-motd` to timestamp APT checks when the stock hook is absent. No packages are installed.
@@ -26,8 +26,10 @@ The default directory is `/opt/linux-motd`. On Mint, Ubuntu and Debian the insta
 | Action | Command |
 |---|---|
 | Summary | `/opt/linux-motd/linux-motd.sh` |
-| Configure | `sudo bash /opt/linux-motd/config.sh` |
-| Update and keep settings | `sudo bash /opt/linux-motd/install.sh` |
-| Remove and keep settings | `sudo bash /opt/linux-motd/uninstall.sh` |
+| Configure | `/opt/linux-motd/config.sh` |
+| Update and keep settings | `/opt/linux-motd/update.sh` |
+| Remove and keep settings | `/opt/linux-motd/uninstall.sh` |
 
 [Configuration](docs/configuration.md) · [Monitoring](docs/monitoring.md) · [Compatibility](docs/compatibility.md) · [Troubleshooting](docs/troubleshooting.md) · [Changelog](CHANGELOG.md) · [MIT](LICENSE)
+
+Install, update, configure and uninstall commands request privileges through `sudo` when needed.

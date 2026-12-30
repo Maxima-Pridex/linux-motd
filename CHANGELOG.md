@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.5.1
+
+- Add a dedicated update command and automatic privilege elevation for administrative commands.
+
 ## 2.5.0
 
 - Show PSI alerts in System alerts using the five-minute average (some avg300). Warning and critical thresholds are 20% and 50% for CPU, 2% and 10% for memory, and 10% and 30% for I/O.

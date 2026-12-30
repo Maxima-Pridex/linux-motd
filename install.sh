@@ -1,5 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
+if (( EUID != 0 )); then
+    command -v sudo >/dev/null || { echo 'sudo unavailable. Run as root.' >&2; exit 1; }
+    exec sudo -- /bin/bash -- "${BASH_SOURCE[0]}" "$@"
+fi
 export LC_ALL=C
 SRC=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 STATE=/etc/linux-motd
@@ -10,14 +14,13 @@ LANDSCAPE=/etc/update-motd.d/50-landscape-sysinfo
 DEFAULT=/opt/linux-motd
 MARKER='# Managed by linux-motd'
 FILES=(common.sh collect-software.sh data/lifecycle.ini data/compatibility.ini data/VERSION linux-motd.sh collect-network-fs.sh collect-updates.sh admin-common.sh config.sh uninstall.sh install.sh README.md README.ru.md CHANGELOG.md LICENSE VERSION)
-[[ $EUID == 0 ]] || { echo 'Run this installer as root (sudo).'; exit 1; }
 # --local is the private handoff used by pre-0.1.5 installers too.
 local_mode=0; assume_yes=0
 for arg in "$@"; do
     case $arg in
         --local) local_mode=1;;
         -y|--yes) assume_yes=1;;
-        *) echo 'Usage: install.sh [-y|--yes]' >&2; exit 2;;
+        *) echo "Usage: ${0##*/} [-y|--yes]" >&2; exit 2;;
     esac
 done
 for cmd in systemctl systemd-run flock sha256sum stat realpath install awk timeout; do command -v "$cmd" >/dev/null || { echo "Missing required command: $cmd" >&2; exit 1; }; done
@@ -178,7 +181,7 @@ if [[ -e $DEST/config.conf || -L $DEST/config.conf ]]; then
     cfg=$DEST/config.conf
 else cfg=$SRC/config.conf; fi
 ( source "$SRC/common.sh"; validate_config "$cfg"; load_config "$cfg" )
-for f in "${FILES[@]}"; do
+for f in "${FILES[@]}" update.sh; do
     [[ ! -L $DEST/$f && ( ! -e $DEST/$f || -f $DEST/$f ) ]] || { echo "Unsafe target: $DEST/$f" >&2; exit 1; }
 done
 # The 1.0 layout deliberately disables legacy bars once, with approval.
@@ -195,10 +198,14 @@ if [[ -f $STATE/install-path ]]; then
     changed=0
     added_files=(); changed_files=(); removed_files=(); unchanged_files=()
     for f in "${FILES[@]}"; do
-        if [[ ! -f $DEST/$f ]]; then added_files+=("$f"); changed=1
-        elif ! cmp -s -- "$SRC/$f" "$DEST/$f"; then changed_files+=("$f"); changed=1
-        else unchanged_files+=("$f"); fi
+        target=$f
+        if [[ $f == install.sh ]]; then target=update.sh; fi
+        if [[ ! -f $DEST/$target ]]; then added_files+=("$target"); changed=1
+        elif ! cmp -s -- "$SRC/$f" "$DEST/$target" || [[ $target == *.sh && ! -x $DEST/$target ]]; then
+            changed_files+=("$target"); changed=1
+        else unchanged_files+=("$target"); fi
     done
+    if [[ -f $DEST/install.sh ]]; then removed_files+=(install.sh); changed=1; fi
     if [[ -e $DEST/lifecycle.ini || -L $DEST/lifecycle.ini ]]; then removed_files+=(lifecycle.ini); changed=1; fi
     if [[ -e $DEST/os-support.ini || -L $DEST/os-support.ini ]]; then removed_files+=(os-support.ini); changed=1; fi
     if (( migrate_bars )); then changed_files+=('config.conf: SHOW_BARS=1 -> 0 (new compact layout; can be re-enabled)'); fi
@@ -279,8 +286,10 @@ trusted_path "$DEST" || exit 1
 install -d -m 0755 "$DEST/data"
 for f in "${FILES[@]}"; do
     if [[ $f == *.sh ]]; then mode=0755; else mode=0644; fi
-    if [[ $SRC != "$DEST" ]]; then
-        tmp=$(mktemp "$DEST/.install.XXXXXX"); install -m "$mode" "$SRC/$f" "$tmp"; mv -fT -- "$tmp" "$DEST/$f"
+    target=$f
+    if [[ $f == install.sh ]]; then target=update.sh; fi
+    if [[ $SRC != "$DEST" || $target != "$f" ]]; then
+        tmp=$(mktemp "$DEST/.install.XXXXXX"); install -m "$mode" "$SRC/$f" "$tmp"; mv -fT -- "$tmp" "$DEST/$target"
     else chmod "$mode" "$DEST/$f"; chown root:root "$DEST/$f"; fi
 done
 rm -f -- "$DEST/os-support.ini" "$DEST/lifecycle.ini"
@@ -310,4 +319,6 @@ apply_configuration
 # The optional BitrixVM menu change defaults to No even with --yes.
 if (( assume_yes )); then bitrix_disable_offer </dev/null
 else bitrix_disable_offer; fi
-printf '\nInstalled: %s\nManual run: %s/linux-motd.sh\nUpdate: %s/install.sh\nConfig: %s/config.sh\nUninstall: %s/uninstall.sh\n' "$DEST" "$DEST" "$DEST" "$DEST" "$DEST"
+[[ -x $DEST/update.sh ]] || exit 1
+rm -f -- "$DEST/install.sh"
+printf '\nInstalled: %s\nManual run: %s/linux-motd.sh\nUpdate: %s/update.sh\nConfig: %s/config.sh\nUninstall: %s/uninstall.sh\n' "$DEST" "$DEST" "$DEST" "$DEST" "$DEST"

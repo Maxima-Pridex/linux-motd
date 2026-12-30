@@ -1,6 +1,6 @@
 # linux-motd
 
-[English](README.md) · **2.5.0**
+[English](README.md) · **2.5.1**
 
 При входе по SSH сразу видно, где заканчивается место, какие службы упали и пора ли обновлять систему. Сводку можно открыть и в локальном терминале.
 
@@ -16,7 +16,7 @@
 
 ```bash
 curl -fL https://raw.githubusercontent.com/Maxima-Pridex/linux-motd/main/install.sh -o install.sh
-sudo bash install.sh
+bash install.sh
 ```
 
 По умолчанию файлы устанавливаются в `/opt/linux-motd`. На Mint, Ubuntu и Debian при отсутствии штатного хука установщик может добавить `99linux-motd` для записи времени проверки APT. Пакеты не устанавливаются.
@@ -26,8 +26,10 @@ sudo bash install.sh
 | Действие | Команда |
 |---|---|
 | Сводка | `/opt/linux-motd/linux-motd.sh` |
-| Настройка | `sudo bash /opt/linux-motd/config.sh` |
-| Обновление с сохранением настроек | `sudo bash /opt/linux-motd/install.sh` |
-| Удаление с сохранением настроек | `sudo bash /opt/linux-motd/uninstall.sh` |
+| Настройка | `/opt/linux-motd/config.sh` |
+| Обновление с сохранением настроек | `/opt/linux-motd/update.sh` |
+| Удаление с сохранением настроек | `/opt/linux-motd/uninstall.sh` |
 
 [Настройка](docs/configuration.ru.md) · [Мониторинг](docs/monitoring.ru.md) · [Совместимость](docs/compatibility.ru.md) · [Диагностика](docs/troubleshooting.ru.md) · [Changelog](CHANGELOG.md) · [MIT](LICENSE)
+
+Установка, обновление, настройка и удаление автоматически вызывают `sudo`, если нужны права root.
