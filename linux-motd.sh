@@ -161,6 +161,29 @@ render_resources() {
         render_binds "$i"
     done
 }
+# Collect PSI only while building a snapshot or a live preview.
+# Compare hundredths and truncate to one decimal to avoid crossing a threshold.
+collect_pressure_alerts() {
+    local resource label warning critical kind short medium long rest value amount severity
+    for resource in cpu memory io; do
+        case $resource in
+            cpu)    label=CPU;    warning=20; critical=50 ;;
+            memory) label=Memory; warning=2;  critical=10 ;;
+            io)     label=I/O;    warning=10; critical=30 ;;
+        esac
+        if ! read -r kind short medium long rest 2>/dev/null < "/proc/pressure/$resource"; then
+            continue
+        fi
+        [[ $kind == some && $long =~ ^avg300=([0-9]{1,3})[.]([0-9]{2})$ ]] || continue
+        amount=$((10#${BASH_REMATCH[1]} * 100 + 10#${BASH_REMATCH[2]}))
+        (( amount >= warning * 100 && amount <= 10000 )) || continue
+        severity=yellow
+        if (( amount >= critical * 100 )); then severity=red; fi
+        printf -v value '%d.%d' "$((amount / 100))" "$((amount / 10 % 10))"
+        system_alerts+=("$severity|$label pressure $value% over the last 5 minutes")
+    done
+}
+
 render_alerts() {
     local severity entry label p what level message alert unit color prefix
     section 'System alerts'
@@ -188,8 +211,8 @@ render_alerts() {
             done
         fi
         case $severity in red) color=$RED; prefix=CRITICAL;; yellow) color=$YELLOW; prefix=WARNING;; esac
-        # OS lifecycle is a system alert. Sort software by product name, not severity or date.
-        for entry in "${os_eol_alerts[@]}" "${eol_alerts[@]}"; do
+        # System alerts include OS lifecycle and PSI. Sort software by product name, not severity or date.
+        for entry in "${system_alerts[@]}" "${eol_alerts[@]}"; do
             IFS='|' read -r level message <<< "$entry"
             [[ $level == "$severity" ]] || continue
             printf '%s%s%s\n' "$color" "$(motd_wrap_line "$cols" "$prefix: $message")" "$RESET"
@@ -288,7 +311,7 @@ render_layout() {
         else printf '  Pending collection / no cached data\n'; fi
         if [[ $checked =~ ^[0-9]+$ ]] && (( now-checked > 172800 )); then printf '%s  Last package check older than 2 days%s\n' "$YELLOW" "$RESET"; fi
     fi
-    if (( ${#warns[@]} || ${#alerts[@]} || ${#failed[@]} || ${#os_eol_alerts[@]} || ${#eol_alerts[@]} )); then
+    if (( ${#warns[@]} || ${#alerts[@]} || ${#failed[@]} || ${#system_alerts[@]} || ${#eol_alerts[@]} )); then
         render_alerts
     fi
     printf '\n'
@@ -301,7 +324,7 @@ fields=(now title url osline OS_SUPPORT_LEVEL OS_SUPPORT_TEXT kernel uptime cloc
     have_ip addresses shown memory_count zt st available security ac sc check_display
     last_update schedule collected checked cache_denied)
 lists=(labels uses useds totals frees notes details statuses statuscolors
-    warns alerts failed os_eol_alerts eol_alerts row_parents bind_parents bind_paths)
+    warns alerts failed system_alerts eol_alerts row_parents bind_parents bind_paths)
 
 save_snapshot() {
     local key i tmp
@@ -563,12 +586,13 @@ if (( SHOW_FAILED_SERVICES )) && command -v systemctl >/dev/null; then
     elif (( $? == 2 )); then alerts+=('Failed services: Permission denied')
     fi
 fi
-os_eol_alerts=(); eol_alerts=()
+system_alerts=(); eol_alerts=()
 if [[ -n ${support_end:-} ]]; then
-    mapfile -t os_eol_alerts < <(os_lifecycle_warning "$(clean "$os")" "$support_end" "$lifecycle_today")
+    mapfile -t system_alerts < <(os_lifecycle_warning "$(clean "$os")" "$support_end" "$lifecycle_today")
 else
-    os_eol_alerts=("yellow|$(clean "$os") support: EOL unknown")
+    system_alerts=("yellow|$(clean "$os") support: EOL unknown")
 fi
+collect_pressure_alerts
 mapfile -t eol_alerts < <(software_cache_read "$CACHE_ROOT/software.cache" "$now")
 
 if (( ${#failed[@]} )); then

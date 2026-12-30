@@ -1,11 +1,12 @@
 # linux-motd
 
-[Русский](README.ru.md) · **2.4.1**
+[Русский](README.ru.md) · **2.5.0**
 
 Spot a full disk, a failed service or pending security fixes as soon as you sign in over SSH. Run the same summary in a local terminal.
 
 - **Fast logins.** Scheduled jobs collect the data. SSH reads a snapshot without contacting remote filesystems or repositories.
 - **Resources.** Check CPU load, RAM, ZRAM, swap and disk space. Get warnings about inode exhaustion.
+- **Resource pressure.** On systems with PSI, alerts show sustained CPU, memory or I/O contention using the 5-minute average.
 - **Updates.** See package counts, security fixes, the last check, the next scheduled run and pending reboots.
 - **Support dates.** Track OS support and lifecycle warnings for server software including PHP, PostgreSQL and .NET.
 
