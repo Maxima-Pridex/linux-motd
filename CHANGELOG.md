@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.5.2
+
+- Resolve OS lifecycle dates by exact version and then the most specific branch in lifecycle.ini. Include Rocky Linux and RED OS dates and correct AlmaLinux 8 EOL.
+
 ## 2.5.1
 
 - Add a dedicated update command and automatic privilege elevation for administrative commands.

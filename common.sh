@@ -68,11 +68,6 @@ os_support_date() {
     value=$(os_release_value "$release" SUPPORT_END)
     if os_support_valid_date "$value"; then printf '%s\n' "$value"; return 0; fi
     [[ $id =~ ^[a-zA-Z0-9._-]+$ && $version =~ ^[a-zA-Z0-9._+-]+$ && -f $ini && -r $ini ]] || return 1
-    if [[ ( $id == rocky || $id == almalinux || $id == linuxmint ) && $version =~ ^[0-9]+[.][0-9]+$ ]]; then version=${version%%.*}; fi
-    if [[ $id == redos ]]; then
-        if [[ $version =~ ^7\.3(\.[0-9]+)?$ ]]; then version=7.3; fi
-        if [[ $version =~ ^8(\.0(\.[0-9]+)?)?$ ]]; then version=8; fi
-    fi
     value=$(awk -v id="$id" -v version="$version" '
         function trim(v){sub(/^[[:space:]]+/,"",v);sub(/[[:space:]]+$/,"",v);return v}
         {line=trim($0)}
@@ -80,9 +75,19 @@ os_support_date() {
         line ~ /^\[.*\]$/ {section=trim(substr(line,2,length(line)-2));next}
         section==("os:" id) && index(line,"=") {
             pos=index(line,"="); key=trim(substr(line,1,pos-1))
-            if(key==version){v=substr(line,pos+1);sub(/[[:space:]]+[#;].*$/,"",v);value=trim(v)}
+            v=substr(line,pos+1)
+            sub(/[[:space:]]+[#;].*$/,"",v)
+            dates["v:" key]=trim(v)
         }
-        END {if(value!="") print value}
+        END {
+            # Prefix keys to keep numeric-looking versions distinct (8 vs 8.0).
+            if (("v:" version) in dates) { print dates["v:" version]; exit }
+            branch=version
+            do {
+                rule="v:" branch ".*"
+                if (rule in dates) { print dates[rule]; exit }
+            } while (sub(/[.][^.]*$/, "", branch))
+        }
     ' "$ini" 2>/dev/null)
     if os_support_valid_date "$value"; then printf '%s\n' "$value"; return 0; fi
     return 1
