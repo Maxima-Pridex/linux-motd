@@ -1,6 +1,6 @@
 # linux-motd
 
-[Русский](README.ru.md) · **2.6.1**
+[Русский](README.ru.md) · **2.7.0**
 
 Spot a full disk, a failed service or pending security fixes as soon as you sign in over SSH. Run the same summary in a local terminal.
 
@@ -38,6 +38,8 @@ Install, update, configure and uninstall commands request privileges through `su
 ## Checking for updates
 
 Run `/opt/linux-motd/update.sh`. When the GitHub commit and installation fingerprint match the saved values, the command prints `Already up to date` and skips the archive download. Review any proposed file changes before confirming.
+
+The preview compares `Version` (application), `Data version` (reference revision) and `Commit` (short Git SHA). Changed values in `Downloaded` appear in green on a color terminal. Unknown values stay uncolored. The summary and updater use color automatically on interactive terminals. Set `NO_COLOR=1` for plain text. Redirected output contains no color codes.
 
 - `/opt/linux-motd/update.sh --force` downloads the archive for a full comparison. Identical files require no reinstall.
 - `/opt/linux-motd/update.sh --yes` applies changes without prompting. Both options can be combined.

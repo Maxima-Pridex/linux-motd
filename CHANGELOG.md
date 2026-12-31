@@ -1,8 +1,11 @@
 # Changelog
 
-## 2.6.1
+## 2.7.0
 
+- Select terminal colors automatically and honor `NO_COLOR` for summaries and updates.
+- Show Version, Data version and Commit side by side. Highlight changed values in the downloaded row.
 - Check the GitHub commit and installed files before downloading an archive. Use `update.sh --force` for a full comparison.
+
 ## 2.6.0
 
 - Share exact and wildcard lifecycle matching across operating systems and software.

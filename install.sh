@@ -2,6 +2,9 @@
 set -euo pipefail
 if (( EUID != 0 )); then
     command -v sudo >/dev/null || { echo 'sudo unavailable. Run as root.' >&2; exit 1; }
+    if [[ -n ${NO_COLOR:-} ]]; then
+        exec sudo -- /usr/bin/env NO_COLOR=1 /bin/bash -- "${BASH_SOURCE[0]}" "$@"
+    fi
     exec sudo -- /bin/bash -- "${BASH_SOURCE[0]}" "$@"
 fi
 export LC_ALL=C
@@ -287,7 +290,7 @@ if [[ -e $DEST/config.conf || -L $DEST/config.conf ]]; then
     [[ -f $DEST/config.conf && ! -L $DEST/config.conf && $(stat -c '%u:%h' -- "$DEST/config.conf") == 0:1 ]] || { echo 'Unsafe config.conf' >&2; exit 1; }
     cfg=$DEST/config.conf
 else cfg=$SRC/config.conf; fi
-( source "$SRC/common.sh"; validate_config "$cfg"; load_config "$cfg" )
+( source "$SRC/common.sh"; validate_config "$cfg" upgrade; load_config "$cfg" )
 for f in "${FILES[@]}" update.sh; do
     [[ ! -L $DEST/$f && ( ! -e $DEST/$f || -f $DEST/$f ) ]] || { echo "Unsafe target: $DEST/$f" >&2; exit 1; }
 done
@@ -295,12 +298,66 @@ done
 # Subsequent versions preserve an administrator's explicit choice.
 migrate_bars=0
 migrate_admin_groups=0
+migrate_colors=0
+if grep -q '^SHOW_COLORS=' "$cfg"; then migrate_colors=1; fi
 if [[ -f $DEST/config.conf ]] && grep -q '^ADMIN_GROUPS=' "$DEST/config.conf"; then migrate_admin_groups=1; fi
 if [[ -f $DEST/VERSION && -f $DEST/config.conf && $(cat "$DEST/VERSION") == 0.* ]] && grep -Fxq 'SHOW_BARS=1' "$DEST/config.conf"; then migrate_bars=1; fi
+# Update preview. Compare full IDs before shortening them for display.
+preview_version() {
+    local file=$1 value=
+    if [[ -f $file && ! -L $file ]]; then
+        if [[ $2 == data ]]; then
+            value=$(sed -n 's/^VERSION=//p' "$file" 2>/dev/null) || value=
+        else
+            value=$(head -n 1 "$file" 2>/dev/null) || value=
+        fi
+    fi
+    [[ $value =~ ^[0-9]+([.][0-9]+)+$ ]] || value=unknown
+    printf '%s' "$value"
+}
+
+update_preview() {
+    local first= last= i width prefix suffix n=12
+    local -a labels=(Version 'Data version' Commit) widths=(13 19 12)
+    local -a old new
+    old=("$(preview_version "$DEST/VERSION" app)" "$(preview_version "$DEST/data/VERSION" data)" "$saved_commit")
+    new=("$(preview_version "$SRC/VERSION" app)" "$(preview_version "$SRC/data/VERSION" data)" "$commit")
+    [[ ${old[2]} =~ ^[0-9a-f]{40}$ ]] || old[2]=unknown
+    [[ ${new[2]} =~ ^[0-9a-f]{40}$ ]] || new[2]=unknown
+    while [[ ${old[2]} != "${new[2]}" && ${old[2]:0:n} == "${new[2]:0:n}" ]]; do ((n+=1)); done
+    old[2]=${old[2]:0:n}
+    new[2]=${new[2]:0:n}
+    if [[ -t 1 && ${TERM:-dumb} != dumb && -z ${NO_COLOR:-} ]]; then
+        first=$'\033[1;32m'
+        last=$'\033[0m'
+    fi
+    printf '\n===== AVAILABLE UPDATE =====\n'
+    for i in 0 1; do
+        width=${widths[i]}
+        if (( ${#old[i]}+3 > width )); then width=$((${#old[i]}+3)); fi
+        if (( ${#new[i]}+3 > width )); then width=$((${#new[i]}+3)); fi
+        widths[i]=$width
+    done
+    local fmt='%-13s%-*s%-*s%s\n'
+    printf "$fmt" '' "${widths[0]}" "${labels[0]}" "${widths[1]}" "${labels[1]}" "${labels[2]}"
+    printf "$fmt" Installed: "${widths[0]}" "${old[0]}" "${widths[1]}" "${old[1]}" "${old[2]}"
+    printf '%-13s' Downloaded:
+    for i in 0 1 2; do
+        prefix= suffix=
+        if [[ ${old[i]} != unknown && ${new[i]} != unknown && ${old[i]} != "${new[i]}" ]]; then
+            prefix=$first suffix=$last
+        fi
+        printf '%s%s%s' "$prefix" "${new[i]}" "$suffix"
+        if (( i < 2 )); then printf '%*s' "$((widths[i]-${#new[i]}))" ''; fi
+    done
+    printf '\n'
+}
+# End update preview
+
 # Plan using THIS (fresh) installer's complete inventory, after validation and
 # before touching any installed file. This also covers offline source updates.
 if [[ -f $STATE/install-path ]]; then
-    printf '\n===== AVAILABLE UPDATE =====\nInstalled: %s\nDownloaded: %s\n' "$(cat "$DEST/VERSION" 2>/dev/null || echo unknown)" "$(cat "$SRC/VERSION")"
+    update_preview
     # Group file changes by status, then sort names case-insensitively.
     changed=0
     added_files=(); changed_files=(); removed_files=(); unchanged_files=()
@@ -316,6 +373,7 @@ if [[ -f $STATE/install-path ]]; then
     if [[ -e $DEST/lifecycle.ini || -L $DEST/lifecycle.ini ]]; then removed_files+=(lifecycle.ini); changed=1; fi
     if [[ -e $DEST/os-support.ini || -L $DEST/os-support.ini ]]; then removed_files+=(os-support.ini); changed=1; fi
     if (( migrate_bars )); then changed_files+=('config.conf: SHOW_BARS=1 -> 0 (new compact layout; can be re-enabled)'); fi
+    if (( migrate_colors )); then changed_files+=('config.conf: automatic terminal colors'); changed=1; fi
     if (( migrate_admin_groups )); then changed_files+=('config.conf: remove ADMIN_GROUPS (all interactive SSH users)'); changed=1; fi
     hook_plan=$( source "$SRC/common.sh"; source "$SRC/admin-common.sh"; load_config "$cfg"; motd_apt_hook_plan "$SHOW_UPDATES" )
     hook_path=/etc/apt/apt.conf.d/99linux-motd
@@ -404,9 +462,10 @@ rm -f -- "$DEST/os-support.ini" "$DEST/lifecycle.ini"
 if [[ ! -e $DEST/config.conf ]]; then install -m 0644 "$SRC/config.conf" "$DEST/config.conf"; fi
 [[ -f $DEST/config.conf && ! -L $DEST/config.conf ]] || { echo 'Unsafe config.conf'; exit 1; }
 chown root:root "$DEST/config.conf"; chmod 0644 "$DEST/config.conf"
-if [[ $SRC != "$DEST" ]] || (( migrate_admin_groups )); then
+if [[ $SRC != "$DEST" ]] || (( migrate_admin_groups || migrate_colors )); then
     tmp=$(mktemp "$DEST/.config.XXXXXX")
     sed_args=()
+    if (( migrate_colors )); then sed_args+=(-e '/^SHOW_COLORS=/d'); fi
     if (( migrate_bars )); then sed_args+=(-e 's/^SHOW_BARS=1$/SHOW_BARS=0/'); fi
     if (( migrate_admin_groups )); then
         sed_args+=(-e '/^ADMIN_GROUPS=/d' -e '/^# Space-separated local\/domain groups allowed to see the automatic SSH summary\.$/d' -e '/^# root is always allowed\.$/d')

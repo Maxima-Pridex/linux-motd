@@ -41,10 +41,27 @@ bash tests/software-rules.sh
 git diff --check
 ```
 
-Bump the dated VERSION in data/VERSION when changing data. Set MIN_MOTD_VERSION to the earliest compatible reader. Coordinate schema changes with installer validation. Distribute the matching code and data together. For code releases update VERSION, both README version labels and CHANGELOG.md.
+Keep the reader and data format compatible. Change SCHEMA_VERSION or MIN_MOTD_VERSION only when format compatibility requires it. Coordinate those changes with installer validation.
 
 ## Update contract
 
 Keep update state separate from runtime preferences. Read it as literal data. Bind a known commit to the downloaded archive and repository. Save state atomically after a successful install or a verified no-change comparison. Preserve the last successful state on failure or cancellation. Invalidate the fast path when managed files change. Keep local installs offline and test GitHub failures without credentials or network access.
 
 Run `bash tests/update-state.sh` and check syntax with `bash -n install.sh` and `bash -n uninstall.sh`. Update both user guides with current commands and expected behavior. Keep historical details in the change log when needed.
+
+## Versioning
+
+Use one project release number in VERSION, written as MAJOR.MINOR.PATCH. Choose the highest applicable level since the last published release and reset lower numbers to zero.
+
+- **Major** for incompatible changes to supported interfaces or an exceptional new capability that the maintainer explicitly designates as a milestone. Document any compatibility impact.
+- **Minor** for other new features, including new flags and automatic update optimizations.
+- **Patch** for backward-compatible fixes that restore intended behavior.
+
+For example, adding a new update mode to 2.6.0 gives 2.7.0. Correcting a defect in that mode gives 2.7.1.
+
+Keep the project version unchanged for data-only changes. When reference rules change, set VERSION in data/VERSION to YYYY.MM.DD.N using the release date and a daily sequence starting at 1. Increment N for each additional revision that day. Documentation and tests alone change neither version. The updater checks the Git commit SHA independently of the release number. Only managed files are installed.
+
+Group all changes for the same unpublished release under one version. A follow-up commit is fine. Never renumber a published release. Before shipping, verify that VERSION, both README version labels and the first release heading in CHANGELOG.md agree.
+
+Run `bash tests/update-preview.sh` to check version columns and terminal colors.
+Run `bash tests/color-config.sh` to verify configuration migration.

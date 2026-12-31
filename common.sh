@@ -6,7 +6,6 @@ WARN_PERCENT=80
 CRIT_PERCENT=90
 BAR_WIDTH=20
 SHOW_BARS=0
-SHOW_COLORS=1
 SHOW_NETWORK_FS=1
 SHOW_IP=1
 SHOW_CPU_MODEL=1
@@ -26,7 +25,7 @@ load_config() {
             NETWORK_INTERVAL|UPDATE_CHECK_INTERVAL) [[ $val =~ ^[0-9]{1,5}$ ]] && (( 10#$val >= 30 && 10#$val <= 86400 )) && printf -v "$key" '%d' "$((10#$val))";;
             WARN_PERCENT|CRIT_PERCENT) [[ $val =~ ^[0-9]{1,3}$ ]] && (( 10#$val <= 100 )) && printf -v "$key" '%d' "$((10#$val))";;
             BAR_WIDTH) [[ $val =~ ^[0-9]{1,2}$ ]] && (( 10#$val >= 5 && 10#$val <= 40 )) && BAR_WIDTH=$((10#$val));;
-            SHOW_BARS|SHOW_COLORS|SHOW_NETWORK_FS|SHOW_IP|SHOW_CPU_MODEL|SHOW_SYSTEM_TIME|SHOW_UPDATES|SHOW_FAILED_SERVICES|SHOW_REBOOT_REQUIRED|SHOW_PROJECT_URL|SHOW_ZRAM) [[ $val == 0 || $val == 1 ]] && printf -v "$key" '%s' "$val";;
+            SHOW_BARS|SHOW_NETWORK_FS|SHOW_IP|SHOW_CPU_MODEL|SHOW_SYSTEM_TIME|SHOW_UPDATES|SHOW_FAILED_SERVICES|SHOW_REBOOT_REQUIRED|SHOW_PROJECT_URL|SHOW_ZRAM) [[ $val == 0 || $val == 1 ]] && printf -v "$key" '%s' "$val";;
         esac
     done < "$file"
     if (( WARN_PERCENT >= CRIT_PERCENT )); then WARN_PERCENT=80; CRIT_PERCENT=90; fi
@@ -411,8 +410,9 @@ validate_config() {
             NETWORK_INTERVAL|UPDATE_CHECK_INTERVAL) [[ $val =~ ^[0-9]{1,5}$ ]] && ((10#$val>=30 && 10#$val<=86400)) || return 1;;
             WARN_PERCENT|CRIT_PERCENT) [[ $val =~ ^[0-9]{1,3}$ ]] && ((10#$val<=100)) || return 1; if [[ $key == WARN_PERCENT ]]; then warn=$((10#$val)); else crit=$((10#$val)); fi;;
             BAR_WIDTH) [[ $val =~ ^[0-9]{1,2}$ ]] && ((10#$val>=5 && 10#$val<=40)) || return 1;;
-            SHOW_BARS|SHOW_COLORS|SHOW_NETWORK_FS|SHOW_IP|SHOW_CPU_MODEL|SHOW_SYSTEM_TIME|SHOW_UPDATES|SHOW_FAILED_SERVICES|SHOW_REBOOT_REQUIRED|SHOW_PROJECT_URL|SHOW_ZRAM) [[ $val == 0 || $val == 1 ]] || return 1;;
+            SHOW_BARS|SHOW_NETWORK_FS|SHOW_IP|SHOW_CPU_MODEL|SHOW_SYSTEM_TIME|SHOW_UPDATES|SHOW_FAILED_SERVICES|SHOW_REBOOT_REQUIRED|SHOW_PROJECT_URL|SHOW_ZRAM) [[ $val == 0 || $val == 1 ]] || return 1;;
             # Accepted only for validation of old configurations during upgrade.
+            SHOW_COLORS) [[ ${2:-} == upgrade && ( $val == 0 || $val == 1 ) ]] || return 1;;
             ADMIN_GROUPS) [[ $val =~ ^[a-zA-Z0-9_.\ -]+$ ]] || return 1;;
             *) echo "Unknown setting: $key" >&2; return 1;;
         esac

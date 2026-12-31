@@ -25,7 +25,7 @@ BASE=${BASH_SOURCE[0]%/*}
 source "$BASE/common.sh" || exit 1
 load_config "$BASE/config.conf"
 GRAY= GREEN= YELLOW= RED= DIM= RESET= BLUE=
-if (( SHOW_COLORS )) && [[ -t 1 && ${TERM:-dumb} != dumb && ! -v NO_COLOR ]]; then
+if [[ -t 1 && ${TERM:-dumb} != dumb && -z ${NO_COLOR:-} ]]; then
     GRAY=$'\033[90m'; GREEN=$'\033[32m'; YELLOW=$'\033[33m'; RED=$'\033[31m'; DIM=$'\033[2m'; RESET=$'\033[0m'; BLUE=$'\033[36m'
 fi
 FULL='#'; EMPTY='-'
