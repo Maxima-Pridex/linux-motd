@@ -42,3 +42,9 @@ git diff --check
 ```
 
 Bump the dated VERSION in data/VERSION when changing data. Set MIN_MOTD_VERSION to the earliest compatible reader. Coordinate schema changes with installer validation. Distribute the matching code and data together. For code releases update VERSION, both README version labels and CHANGELOG.md.
+
+## Update contract
+
+Keep update state separate from runtime preferences. Read it as literal data. Bind a known commit to the downloaded archive and repository. Save state atomically after a successful install or a verified no-change comparison. Preserve the last successful state on failure or cancellation. Invalidate the fast path when managed files change. Keep local installs offline and test GitHub failures without credentials or network access.
+
+Run `bash tests/update-state.sh` and check syntax with `bash -n install.sh` and `bash -n uninstall.sh`. Update both user guides with current commands and expected behavior. Keep historical details in the change log when needed.

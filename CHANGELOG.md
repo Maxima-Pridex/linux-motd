@@ -1,5 +1,8 @@
 # Changelog
 
+## 2.6.1
+
+- Check the GitHub commit and installed files before downloading an archive. Use `update.sh --force` for a full comparison.
 ## 2.6.0
 
 - Share exact and wildcard lifecycle matching across operating systems and software.

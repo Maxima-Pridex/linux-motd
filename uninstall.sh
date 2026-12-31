@@ -35,7 +35,7 @@ read -r -p 'Uninstall linux-motd? [y/N]: ' answer
     for f in "${FILES[@]}"; do rm -f -- "$DEST/$f"; done
     rmdir "$DEST/data" 2>/dev/null || true
     rm -f -- /run/linux-motd/software.cache
-    rm -f -- "$STATE/install-path" "$STATE/repository"
+    rm -f -- "$STATE/install-path" "$STATE/repository" "$STATE/update.ini"
     rmdir "$STATE" 2>/dev/null || true
     rm -f -- "$DEST/os-support.ini"
     echo "Uninstalled. Configuration retained at $DEST/config.conf."

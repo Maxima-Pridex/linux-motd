@@ -1,6 +1,6 @@
 # linux-motd
 
-[Русский](README.ru.md) · **2.6.0**
+[Русский](README.ru.md) · **2.6.1**
 
 Spot a full disk, a failed service or pending security fixes as soon as you sign in over SSH. Run the same summary in a local terminal.
 
@@ -34,3 +34,18 @@ The default directory is `/opt/linux-motd`. On Mint, Ubuntu and Debian the insta
 [Configuration](docs/configuration.md) · [Monitoring](docs/monitoring.md) · [Compatibility](docs/compatibility.md) · [Troubleshooting](docs/troubleshooting.md) · [Changelog](CHANGELOG.md) · [MIT](LICENSE)
 
 Install, update, configure and uninstall commands request privileges through `sudo` when needed.
+
+## Checking for updates
+
+Run `/opt/linux-motd/update.sh`. When the GitHub commit and installation fingerprint match the saved values, the command prints `Already up to date` and skips the archive download. Review any proposed file changes before confirming.
+
+- `/opt/linux-motd/update.sh --force` downloads the archive for a full comparison. Identical files require no reinstall.
+- `/opt/linux-motd/update.sh --yes` applies changes without prompting. Both options can be combined.
+
+The installer maintains `[repository]` in `/etc/linux-motd/update.ini`. Defaults are `name=Maxima-Pridex/linux-motd` and `branch=main`. The updater manages `commit` and `fingerprint`. To persist a different source, use only a trusted public repository. Replace OWNER with your fork owner.
+
+```sh
+sudo env LINUX_MOTD_REPOSITORY=OWNER/linux-motd LINUX_MOTD_BRANCH=main /opt/linux-motd/update.sh
+```
+
+If the GitHub API is unavailable, the updater compares the full branch archive. Running `bash install.sh` from a complete local source tree works offline. An unknown SHA requires an archive on the next online check. Cancelling leaves the saved update state intact.

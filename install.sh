@@ -15,12 +15,13 @@ DEFAULT=/opt/linux-motd
 MARKER='# Managed by linux-motd'
 FILES=(common.sh collect-software.sh data/lifecycle.ini data/compatibility.ini data/VERSION linux-motd.sh collect-network-fs.sh collect-updates.sh admin-common.sh config.sh uninstall.sh install.sh README.md README.ru.md CHANGELOG.md LICENSE VERSION)
 # --local is the private handoff used by pre-0.1.5 installers too.
-local_mode=0; assume_yes=0
+local_mode=0; assume_yes=0; force=0
 for arg in "$@"; do
     case $arg in
+        --force) force=1;;
         --local) local_mode=1;;
         -y|--yes) assume_yes=1;;
-        *) echo "Usage: ${0##*/} [-y|--yes]" >&2; exit 2;;
+        *) echo "Usage: ${0##*/} [-y|--yes] [--force]" >&2; exit 2;;
     esac
 done
 for cmd in systemctl systemd-run flock sha256sum stat realpath install awk timeout; do command -v "$cmd" >/dev/null || { echo "Missing required command: $cmd" >&2; exit 1; }; done
@@ -70,15 +71,108 @@ else
     [[ ! -e $STATE/install-path && ! -L $STATE/install-path ]] || { echo "Unsafe installer state file." >&2; exit 1; }
     DEST=
 fi
-# The repository is saved separately from runtime settings. An explicit override
-# supports renamed repositories and private mirrors with a public GitHub URL.
-REPOSITORY=${LINUX_MOTD_REPOSITORY:-}
-if [[ -z $REPOSITORY && -e $STATE/repository ]]; then
-    [[ -f $STATE/repository && ! -L $STATE/repository && $(stat -c %u -- "$STATE/repository") == 0 ]] || { echo 'Unsafe repository state.' >&2; exit 1; }
-    IFS= read -r REPOSITORY < "$STATE/repository"
-fi
-REPOSITORY=${REPOSITORY:-Maxima-Pridex/linux-motd}
-[[ $REPOSITORY =~ ^[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*$ && ${REPOSITORY##*/} != *.git ]] || { echo 'Invalid GitHub repository (expected owner/name).' >&2; exit 1; }
+# Update state is data, never shell input.
+check_state_file() {
+    local perms
+    [[ -e $1 || -L $1 ]] || return 0
+    [[ -f $1 && ! -L $1 && $(stat -c '%u:%h' -- "$1") == 0:1 ]] || return 1
+    perms=$(stat -c %a -- "$1") || return 1
+    (( (8#$perms & 0022) == 0 ))
+}
+
+read_update_state() {
+    local line key value section= seen=' '
+    saved_repo= saved_branch= saved_commit= saved_hash=
+    check_state_file "$STATE/update.ini" && check_state_file "$STATE/repository" || return 1
+    if [[ -f $STATE/update.ini ]]; then
+        while IFS= read -r line || [[ -n $line ]]; do
+            line=${line%$'\r'}
+            case $line in
+                ''|'#'*|';'*) continue ;;
+                '[repository]') section=repository; continue ;;
+            esac
+            [[ $section == repository && $line == *=* ]] || return 1
+            key=${line%%=*}; value=${line#*=}
+            [[ $seen != *" $key "* ]] || return 1
+            seen+="$key "
+            case $key in
+                name) saved_repo=$value ;;
+                branch) saved_branch=$value ;;
+                commit) saved_commit=$value ;;
+                fingerprint) saved_hash=$value ;;
+                *) return 1 ;;
+            esac
+        done < "$STATE/update.ini"
+        [[ -n $saved_repo && -n $saved_branch ]] || return 1
+    elif [[ -f $STATE/repository ]]; then
+        saved_repo=$(cat "$STATE/repository") || return 1
+        [[ -n $saved_repo ]] || return 1
+    fi
+    REPOSITORY=${LINUX_MOTD_REPOSITORY:-${saved_repo:-Maxima-Pridex/linux-motd}}
+    BRANCH=${LINUX_MOTD_BRANCH:-${saved_branch:-main}}
+    [[ $REPOSITORY =~ ^[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*$ && ${REPOSITORY##*/} != *.git ]] || return 1
+    [[ $BRANCH =~ ^[A-Za-z0-9_][A-Za-z0-9._/-]*$ && $BRANCH != *..* && $BRANCH != *//* && $BRANCH != */ && $BRANCH != *. && $BRANCH != *.lock ]] || return 1
+    commit=
+    if (( local_mode )); then commit=${LINUX_MOTD_FETCHED_SHA:-}; fi
+    [[ -z $commit || $commit =~ ^[0-9a-f]{40}$ ]]
+}
+
+installation_hash() {
+    local f
+    local -a paths=()
+    for f in "${FILES[@]}" config.conf; do
+        [[ $f != install.sh ]] || f=update.sh
+        paths+=("$DEST/$f")
+    done
+    paths+=("$PROFILE" "$SERVICE" "$TIMER" /etc/systemd/system/linux-motd-snapshot.{service,timer})
+    for f in "${paths[@]}"; do [[ -f $f && ! -L $f ]] || return 1; done
+    for f in /etc/systemd/system/linux-motd-updates.{service,timer} /etc/apt/apt.conf.d/99linux-motd; do
+        [[ ! -L $f ]] || return 1
+        if [[ -f $f ]]; then paths+=("$f"); fi
+    done
+    {
+        printf '%s\n' "$REPOSITORY" "$BRANCH" "$commit"
+        for f in /etc/update-motd.d/{00-header,10-help-text,50-motd-news,91-release-upgrade,92-unattended-upgrades} /etc/default/motd-news /etc/apt/apt.conf.d/20update-notifier "$DEST"/{install.sh,lifecycle.ini,os-support.ini}; do
+            if [[ -e $f || -L $f ]]; then stat -c '%n:%a:%y:%z' -- "$f" || return 1; fi
+        done
+        stat -c '%u:%g:%a:%h' -- "${paths[@]}" || return 1
+        sha256sum -- "${paths[@]}" || return 1
+    } | sha256sum | awk '{print $1}'
+}
+
+save_update_state() {
+    local hash= temp
+    if [[ -n $commit ]]; then hash=$(installation_hash) || hash=; fi
+    temp=$(mktemp "$STATE/.update.ini.XXXXXX") || return 1
+    printf '[repository]\nname=%s\nbranch=%s\ncommit=%s\nfingerprint=%s\n' \
+        "$REPOSITORY" "$BRANCH" "$commit" "$hash" >"$temp" &&
+        chmod 0644 "$temp" && mv -fT -- "$temp" "$STATE/update.ini" || {
+            rm -f -- "$temp"
+            return 1
+        }
+    rm -f -- "$STATE/repository"
+}
+
+resolve_commit() {
+    local sha
+    sha=$(curl --disable --fail --silent --show-error --proto '=https' --connect-timeout 4 --max-time 10 \
+        -H 'Accept: application/vnd.github.sha' -H 'Cache-Control: no-cache' \
+        "https://api.github.com/repos/$REPOSITORY/commits/${BRANCH//\//%2F}") || return 1
+    [[ $sha =~ ^[0-9a-f]{40}$ ]] || return 1
+    printf '%s' "$sha"
+}
+
+can_skip_archive() {
+    local hash
+    [[ $force == 0 && -n $DEST && -n $commit && $commit == "$saved_commit" &&
+       $REPOSITORY == "$saved_repo" && $BRANCH == "$saved_branch" &&
+       $saved_hash =~ ^[0-9a-f]{64}$ && ! -e $STATE/repository ]] || return 1
+    trusted_path "$DEST/data" || return 1
+    hash=$(installation_hash) || return 1
+    [[ $hash == "$saved_hash" ]]
+}
+
+read_update_state || { echo "Invalid or unsafe update state or repository settings." >&2; exit 1; }
 for f in "$PROFILE" "$SERVICE" "$TIMER" /etc/systemd/system/linux-motd-snapshot.{service,timer} /etc/systemd/system/linux-motd-updates.service /etc/systemd/system/linux-motd-updates.timer; do managed_or_absent "$f" || { echo "Refusing to overwrite an unmanaged file: $f" >&2; exit 1; }; done
 # Avoid two login hooks/timers and conflicting ownership of Ubuntu's MOTD.
 # Preview installations under the former name must be uninstalled first.
@@ -86,7 +180,7 @@ if [[ ${1:-} != --uninstall && ( -e /etc/system-info/install-path || -e /etc/pro
     echo 'Legacy linux-system-info installation detected. Uninstall it using its original install.sh --uninstall first; retain config.conf for reuse.' >&2
     exit 1
 fi
-# A standalone installer or the installed copy fetches the latest main archive.
+# A standalone installer or the installed copy fetches the selected GitHub archive.
 # An extracted source tree is installed locally, including offline upgrades.
 # The downloaded installer runs in --local mode, so it can migrate its own files
 # without recursively downloading itself. The parent owns temporary cleanup.
@@ -105,11 +199,24 @@ if (( ! local_mode )); then
         archive=$WORK/source.tar.gz
         source_dir=$WORK/source
         mkdir -p "$source_dir/data"
-        URL=https://github.com/$REPOSITORY/archive/refs/heads/main.tar.gz
+        echo "Checking $REPOSITORY ($BRANCH)..."
+        if commit=$(resolve_commit); then
+            if can_skip_archive; then
+                echo "Already up to date (${commit:0:12})."
+                exit 0
+            fi
+            URL=https://github.com/$REPOSITORY/archive/$commit.tar.gz
+            suffix=$commit
+        else
+            echo "Commit lookup unavailable. Checking full branch archive." >&2
+            commit=
+            URL=https://github.com/$REPOSITORY/archive/refs/heads/$BRANCH.tar.gz
+            suffix=${BRANCH//\//-}
+        fi
         echo "Downloading $URL"
         curl --disable --fail --location --silent --show-error --proto '=https' --proto-redir '=https' --connect-timeout 10 --max-time 120 --retry 2 --retry-max-time 150 -H 'Cache-Control: no-cache' -o "$archive" "$URL" || { echo 'Download failed; installation unchanged.' >&2; exit 1; }
         tar -tzf "$archive" > "$WORK/members"
-        prefix=${REPOSITORY##*/}-main/
+        prefix=${REPOSITORY##*/}-$suffix/
         # Read only safe top-level and data entries as bytes, never extract archive paths,
         # symlinks, hardlinks or special files into the filesystem. Future root
         # files are available to the freshly downloaded installer automatically.
@@ -131,7 +238,7 @@ if (( ! local_mode )); then
         umask 022
         handoff=(--local)
         if (( assume_yes )); then handoff+=(-y); fi
-        LINUX_MOTD_REPOSITORY=$REPOSITORY bash "$source_dir/install.sh" "${handoff[@]}"
+        LINUX_MOTD_REPOSITORY=$REPOSITORY LINUX_MOTD_BRANCH=$BRANCH LINUX_MOTD_FETCHED_SHA=$commit bash "$source_dir/install.sh" "${handoff[@]}"
         exit 0
     fi
 fi
@@ -239,7 +346,7 @@ if [[ -f $STATE/install-path ]]; then
             grep -q "^${key}=" "$DEST/config.conf" || changed=1
         done
     fi
-    [[ -f $STATE/repository && $(cat "$STATE/repository") == "$REPOSITORY" ]] || changed=1
+    [[ $saved_repo == "$REPOSITORY" && ${saved_branch:-main} == "$BRANCH" ]] || changed=1
     # Reapply integration if a managed legacy link still needs migration.
     if [[ -f $STATE/landscape-link && -L $LANDSCAPE.linux-motd-disabled ]]; then
         printf '  MIGRATE    Ubuntu landscape backup link\n'; changed=1
@@ -268,7 +375,8 @@ if [[ -f $STATE/install-path ]]; then
         fi
     fi
     if (( ! changed )); then
-        echo 'Already up to date. No files changed.'; exit 0
+        save_update_state
+        echo 'Already up to date. No program files changed.'; exit 0
     fi
     printf 'Configuration and installation directory will be retained.\n'
     if (( assume_yes )); then
@@ -313,7 +421,6 @@ source "$DEST/common.sh"
 source "$DEST/admin-common.sh"
 load_config "$DEST/config.conf"
 printf '%s\n' "$DEST" | write_managed "$STATE/install-path"
-printf '%s\n' "$REPOSITORY" | write_managed "$STATE/repository"
 timeout -k 2 45 bash "$DEST/collect-software.sh" --force || echo "Software inventory pending." >&2
 apply_configuration
 # The optional BitrixVM menu change defaults to No even with --yes.
@@ -321,4 +428,5 @@ if (( assume_yes )); then bitrix_disable_offer </dev/null
 else bitrix_disable_offer; fi
 [[ -x $DEST/update.sh ]] || exit 1
 rm -f -- "$DEST/install.sh"
+save_update_state
 printf '\nInstalled: %s\nManual run: %s/linux-motd.sh\nUpdate: %s/update.sh\nConfig: %s/config.sh\nUninstall: %s/uninstall.sh\n' "$DEST" "$DEST" "$DEST" "$DEST" "$DEST"
