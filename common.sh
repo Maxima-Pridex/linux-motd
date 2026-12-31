@@ -68,29 +68,7 @@ os_support_date() {
     value=$(os_release_value "$release" SUPPORT_END)
     if os_support_valid_date "$value"; then printf '%s\n' "$value"; return 0; fi
     [[ $id =~ ^[a-zA-Z0-9._-]+$ && $version =~ ^[a-zA-Z0-9._+-]+$ && -f $ini && -r $ini ]] || return 1
-    value=$(awk -v id="$id" -v version="$version" '
-        function trim(v){sub(/^[[:space:]]+/,"",v);sub(/[[:space:]]+$/,"",v);return v}
-        {line=trim($0)}
-        line=="" || line ~ /^[#;]/ {next}
-        line ~ /^\[.*\]$/ {section=trim(substr(line,2,length(line)-2));next}
-        section==("os:" id) && index(line,"=") {
-            pos=index(line,"="); key=trim(substr(line,1,pos-1))
-            v=substr(line,pos+1)
-            sub(/[[:space:]]+[#;].*$/,"",v)
-            dates["v:" key]=trim(v)
-        }
-        END {
-            # Prefix keys to keep numeric-looking versions distinct (8 vs 8.0).
-            if (("v:" version) in dates) { print dates["v:" version]; exit }
-            branch=version
-            do {
-                rule="v:" branch ".*"
-                if (rule in dates) { print dates[rule]; exit }
-            } while (sub(/[.][^.]*$/, "", branch))
-        }
-    ' "$ini" 2>/dev/null)
-    if os_support_valid_date "$value"; then printf '%s\n' "$value"; return 0; fi
-    return 1
+    lifecycle_date "$ini" "$id" "$version" os || return 1
 }
 
 # Calendar dates, not hours: support includes the entire stated final day.
@@ -135,33 +113,92 @@ lifecycle_inventory() {
 # Map server/runtime package names to upstream branches; never count libraries,
 # development packages or standalone database clients as installed servers.
 lifecycle_branches() {
+    local file=${1:-${INI:-$(dirname -- "${BASH_SOURCE[0]}")/data/lifecycle.ini}}
     awk -F '\t' '
         {p=tolower($1); sub(/:.*/,"",p); v=$2; sub(/^[0-9]+:/,"",v)
          if(v !~ /^[0-9]+\.[0-9]+/) next
-         split(v,a,"."); major=a[1]+0; minor=a[2]; sub(/[^0-9].*$/,"",minor); branch=major "." (minor+0); product=""
+         product=""
          if(p ~ /^(php([0-9]+\.[0-9]+)?(-cli|-fpm)?|libapache2-mod-php([0-9]+\.[0-9]+)?|php[0-9]+-php(-cli|-fpm)?)$/) product="PHP"
          else if(p ~ /^(percona-server-server(-core)?(-[0-9.]+)?|percona-server-mysql-server)$/) product="Percona Server"
          else if(p ~ /^(mariadb-server(-[0-9.]+)?|mariadb-server-core(-[0-9.]+)?)$/) product="MariaDB"
          else if(p ~ /^(mysql-server(-[0-9.]+)?|mysql-community-server|mysql-server-core(-[0-9.]+)?)$/) product="MySQL"
-         else if(p ~ /^(postgresql-[0-9]+(\.[0-9]+)?|postgresql([0-9]+)?-server)$/) {product="PostgreSQL"; if(major>=10) branch=major}
+         else if(p ~ /^(postgresql-[0-9]+(\.[0-9]+)?|postgresql([0-9]+)?-server)$/) product="PostgreSQL"
          else if(p ~ /^firebird([0-9]+\.[0-9]+)?(-server|-super|-classic)?$/) product="Firebird"
          else if(p ~ /^(redis-server|redis)$/) product="Redis"
          else if(p=="memcached") product="Memcached"
-         else if(p ~ /^nodejs([0-9]+|-([0-9]+))?$/) {product="Node.js"; branch=major}
-         if(product!="") print product "\t" branch
-        }' | LC_ALL=C sort -u
+         else if(p ~ /^nodejs([0-9]+|-([0-9]+))?$/) product="Node.js"
+         if(product!="") {
+             match(v,/^[0-9]+([.][0-9]+)+/)
+             print product "\t" substr(v,1,RLENGTH)
+         }
+        }' | lifecycle_lookup "$file" inventory | LC_ALL=C sort -u
+}
+
+# Read INI as data. Resolve a single date or group an entire inventory in one pass.
+lifecycle_lookup() {
+    local file=$1 mode=$2
+    [[ -r $file && -f $file ]] || return 1
+    awk -F '\t' -v mode="$mode" -v section="${3:-}" -v version="${4:-}" '
+        function trim(v){sub(/^[[:space:]]+/,"",v);sub(/[[:space:]]+$/,"",v);return v}
+        function resolve(sec,v,   k,b) {
+            k=sec SUBSEP v
+            if (k in data) return v
+            b=v
+            do {
+                k=sec SUBSEP b ".*"
+                if (k in data) return b ".*"
+            } while (sub(/[.][^.]*$/, "", b))
+            return ""
+        }
+        FILENAME==ARGV[1] {
+            line=trim($0)
+            if(line=="" || line ~ /^[#;]/) next
+            if(line ~ /^\[.*\]$/){current=trim(substr(line,2,length(line)-2));next}
+            pos=index(line,"=")
+            if(!pos) next
+            key=trim(substr(line,1,pos-1))
+            val=substr(line,pos+1)
+            sub(/[[:space:]]+[#;].*$/,"",val)
+            data[current,key]=trim(val)
+            next
+        }
+        mode=="inventory" {
+            product=$1; v=$2
+            split("software estimate review",types," ")
+            matchkey=""
+            for (i=1;i<=3;i++) {
+                sec=types[i] ":" product
+                matchkey=resolve(sec,v)
+                if (matchkey!="") break
+            }
+            if (matchkey!="") {
+                branch=matchkey
+                sub(/[.]\*$/, "",branch)
+                # Do not re-resolve a wildcard as an exact override.
+                if (resolve(sec,branch) != matchkey) branch=v
+            } else {
+                n=split(v,parts,".")
+                depth=data["branch-depth",product "." parts[1]]
+                if(depth=="") depth=data["branch-depth",product]
+                if(depth !~ /^[1-9]$/) depth=2
+                branch=parts[1]
+                for(i=2;i<=depth && i<=n;i++) branch=branch "." parts[i]
+                # Keep an unmatched patch distinct from an exact parent.
+                for(i=1;i<=3;i++) if(resolve(types[i] ":" product,branch)!="") branch=v
+            }
+            print product "\t" branch
+        }
+        END {
+            if(mode=="date") {
+                k=resolve(section,version)
+                if(k!="") print data[section,k]
+            }
+        }' "$file" -
 }
 
 lifecycle_date() {
     local ini=$1 product=$2 branch=$3 value
-    [[ -f $ini && -r $ini ]] || return 1
-    value=$(awk -v section="${4:-software}:$product" -v branch="$branch" '
-        function trim(v){sub(/^[[:space:]]+/,"",v);sub(/[[:space:]]+$/,"",v);return v}
-        {line=trim($0)}
-        line=="" || line ~ /^[#;]/ {next}
-        line ~ /^\[.*\]$/ {current=trim(substr(line,2,length(line)-2));next}
-        current==section && index(line,"=") {pos=index(line,"=");if(("v" trim(substr(line,1,pos-1)))==("v" branch)){v=substr(line,pos+1);sub(/[[:space:]]+[#;].*$/,"",v);value=trim(v)}}
-        END {if(value!="") print value}' "$ini" 2>/dev/null) || return 1
+    value=$(lifecycle_lookup "$ini" date "${4:-software}:$product" "$branch" </dev/null) || return 1
     [[ -n $value ]] || return 1
     os_support_valid_date "$value" || return 2
     printf '%s\n' "$value"
@@ -219,7 +256,7 @@ lifecycle_alerts() {
     while IFS=$'\t' read -r product branch; do
         [[ -n $product && -n $branch ]] || continue
         software_eol_alert "$ini" "$product" "$branch" "$product $branch upstream support" "$today"
-    done < <(printf '%s\n' "$inventory" | lifecycle_branches)
+    done < <(printf '%s\n' "$inventory" | lifecycle_branches "$ini")
 }
 
 # Report guest vCPUs rather than claiming physical guest topology. On bare metal

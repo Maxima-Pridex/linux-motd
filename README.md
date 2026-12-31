@@ -1,6 +1,6 @@
 # linux-motd
 
-[Русский](README.ru.md) · **2.5.2**
+[Русский](README.ru.md) · **2.6.0**
 
 Spot a full disk, a failed service or pending security fixes as soon as you sign in over SSH. Run the same summary in a local terminal.
 

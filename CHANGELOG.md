@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.6.0
+
+- Share exact and wildcard lifecycle matching across operating systems and software.
+- Resolve web app branches, Duplicati runtime requirements and OS labels from compatibility data.
+- Document extension rules in CONTRIBUTING.md and test data-only additions.
+
 ## 2.5.2
 
 - Resolve OS lifecycle dates by exact version and then the most specific branch in lifecycle.ini. Include Rocky Linux and RED OS dates and correct AlmaLinux 8 EOL.

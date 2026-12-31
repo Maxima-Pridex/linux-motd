@@ -33,12 +33,28 @@ compat() {
 }
 
 os_pair() {
-    awk -F= '$1=="ID" {id=$2} $1=="VERSION_ID" {v=$2}
-        END {gsub(/"/,"",id);gsub(/"/,"",v)
-        if(id=="ubuntu") print "Ubuntu",v
-        if(id=="debian") print "Debian",v
-        if(id=="centos") print "CentOS",v
-        if(id=="rhel") {split(v,a,".");print "RHEL",a[1]}}' /etc/os-release
+    local file=${1:-/etc/os-release} id v label
+    id=$(os_release_value "$file" ID)
+    v=$(os_release_value "$file" VERSION_ID)
+    [[ $id =~ ^[a-z0-9._-]+$ && $v =~ ^[0-9]+([.][0-9]+)*$ ]] || return 1
+    label=$(rule os-names "$id") || return 1
+    [[ -n $label ]] || label=$id
+    [[ $label =~ ^[A-Za-z0-9._-]+$ ]] || return 1
+    printf '%s %s\n' "$label" "$v"
+}
+
+# A section describes a whole branch. Never cross into another major release.
+app_section() {
+    local product=$1 v=$2
+    [[ $v =~ ^[0-9]+([.][0-9]+)*$ ]] || return 0
+    awk -v p="$product" -v v="$v" '
+        /^\[/ {sub(/[[:space:]]+$/, ""); sections[$0]=1}
+        END {
+            do {
+                name=p "." v
+                if (("[" name "]") in sections) {print name; exit}
+            } while (sub(/[.][^.]+$/, "",v))
+        }' "$RULES"
 }
 
 main_pid() {
@@ -83,25 +99,31 @@ duplicati_checks() {
     elif [[ $path == */libcoreclr.so && -f ${path%/*}/Duplicati.Server.deps.json ]]; then
         runtime=$(awk -F'Microsoft.NETCore.App.Runtime.[^/]+/' 'NF>1 {split($2,a,"."); print a[1]"."a[2];exit}' "${path%/*}/Duplicati.Server.deps.json")
     else return 0; fi
-    [[ $runtime == 10.0 ]] || return 0
-    compat Duplicati.NET10 'Duplicati (.NET 10)' "$os" "$release" "$today"
+    duplicati_compat "$runtime"
+}
+
+duplicati_compat() {
+    local runtime=$1 branch
+    [[ $runtime =~ ^[0-9]+[.][0-9]+$ ]] || return 0
+    branch=${runtime%.0}
+    compat "Duplicati.NET$branch" "Duplicati (.NET $branch)" "$os" "$release" "$today"
 }
 
 # Use version markers, never config.php, .settings.php or .env.
 web_marker() {
     local dir=$1 v file
     if [[ -f $dir/occ && -f $dir/version.php ]]; then
-        v=$(head -c 8192 "$dir/version.php" | sed -nE 's/^[[:space:]]*\$OC_VersionString[[:space:]]*=[^0-9]*([0-9]+)\..*/\1/p')
-        [[ $v == 33 ]] && echo Nextcloud.33
+        v=$(head -c 8192 "$dir/version.php" | sed -nE 's/^[[:space:]]*\$OC_VersionString[[:space:]]*=[^0-9]*([0-9]+(\.[0-9]+)+).*/\1/p')
+        app_section Nextcloud "$v"
     elif [[ -f $dir/bitrix/modules/main/install/version.php ]]; then
         file=$dir/bitrix/modules/main/install/version.php
-        v=$(head -c 4096 "$file" | sed -nE 's/.*["\x27]VERSION["\x27][[:space:]]*=>[^0-9]*([0-9]+)\..*/\1/p')
-        [[ $v == 26 ]] && echo Bitrix.26
+        v=$(head -c 4096 "$file" | sed -nE 's/.*["\x27]VERSION["\x27][[:space:]]*=>[^0-9]*([0-9]+(\.[0-9]+)+).*/\1/p')
+        app_section Bitrix "$v"
     elif [[ -f $dir/artisan && -f $dir/version && -d $dir/app && -f $dir/composer.json ]]; then
         head -c 4096 "$dir/composer.json" | grep -qi 'bookstackapp/bookstack' || return 0
         v=$(head -c 64 "$dir/version")
-        if [[ $v =~ ^v?26\.12([.]|$) ]]; then echo BookStack.26.12
-        elif [[ $v =~ ^v?26\.([1-9]|10|11)([.]|$) ]]; then echo BookStack.26; fi
+        v=${v#v}
+        [[ $v =~ ^[0-9]+[.]([1-9]|1[0-2])([.][0-9]+)*$ ]] && app_section BookStack "$v"
     fi
     return 0
 }
@@ -267,7 +289,7 @@ $daemons"
 installed_alerts() {
     local ini=$1 today=$2 inventory=$3 branches product branch state title end
     local unit_files= unit_states= daemons= ready=0 multi_pg=0
-    branches=$(lifecycle_branches <<< "$inventory")
+    branches=$(lifecycle_branches "$ini" <<< "$inventory")
     if grep -qE '^(PostgreSQL|MySQL|MariaDB|Percona Server|Redis|Firebird|Memcached)[[:space:]]' <<< "$branches"; then
         if server_snapshot; then ready=1; fi
         if (( $(grep -c '^PostgreSQL' <<< "$branches") > 1 )); then multi_pg=1; fi
